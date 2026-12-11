@@ -1,6 +1,6 @@
 # Spec 006 · Pestañas con ⌘1..9 y paleta de comandos
 
-> Estado: aprobada por el usuario; en construcción · Tier: story · DoD: normal · Repo: PotterDeck
+> Estado: archivada · aceptada por el usuario tras probar las teclas reales · Tier: story · DoD: normal · Repo: PotterDeck
 > Origen: HU-8. El usuario pidió ir a pestañas con `⌘1` a `⌘9` y una paleta de comandos para no recordar cada atajo ni hechizo.
 
 ## Alcance
