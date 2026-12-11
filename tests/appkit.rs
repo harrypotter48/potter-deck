@@ -500,6 +500,94 @@ fn main() {
                 run(pane_in(count - 1), Command::Space(Space::Close(None))).unwrap();
                 assert_eq!(tab_count(), count - 1);
             }
+            // 006: ⌘1..9 and the command palette.
+            {
+                use objc2::sel;
+                use potterdeck::term::Space;
+                use workspace::palette::testing as palette;
+                let tab_count = || workspace.tabs.numberOfTabViewItems();
+                let selected = || {
+                    workspace
+                        .tabs
+                        .indexOfTabViewItem(&workspace.tabs.selectedTabViewItem().unwrap())
+                };
+                workspace.tabs.selectTabViewItemAtIndex(0); // hidden tabs have no window
+                let alive = workspace::terminal_views(
+                    &workspace.tabs.tabViewItemAtIndex(0).view(mtm).unwrap(),
+                )[0]
+                .id();
+                for _ in 0..3 {
+                    if tab_count() < 3 {
+                        workspace.tabs.selectTabViewItemAtIndex(0);
+                        run(alive, Command::NewTab).unwrap();
+                    }
+                }
+                assert!(tab_count() >= 3, "tabs: {} selected {}", tab_count(), selected());
+                let last = tab_count() - 1;
+                palette::select_number(1);
+                assert_eq!(selected(), 0);
+                palette::select_number(3);
+                assert_eq!(selected(), 2);
+                palette::select_number(9);
+                assert_eq!(selected(), last, "⌘9 is the last tab");
+                palette::select_number(2);
+                let before = selected();
+                palette::select_number(8); // missing tab: nothing happens
+                assert_eq!(selected(), before);
+                // The palette acts on the panel that had the focus.
+                palette::select_number(1);
+                let first_tab = workspace.tabs.selectedTabViewItem().unwrap();
+                let root_view = first_tab.view(mtm).unwrap();
+                let panel = workspace::terminal_views(&root_view)[0].clone();
+                panel.focus();
+                let panes = workspace::terminal_views(&root_view).len();
+                let pids: Vec<_> = workspace::terminal_views(&root_view)
+                    .iter()
+                    .filter_map(|view| view.session().map(|session| session.pid))
+                    .collect();
+                palette::toggle(mtm);
+                assert!(palette::is_open(), "⌘⇧P opens the palette");
+                assert_eq!(palette::hint_of("Geminio · Dividir a la derecha").as_deref(), Some("⌘D"));
+                let first_label = format!("Aparecer en: {}", first_tab.label());
+                assert!(palette::titles().contains(&first_label), "{first_label}");
+                if let Some(path) = std::env::var_os("POTTERDECK_PALETTE_PNG") {
+                    let content = workspace.window.contentView().unwrap();
+                    let bounds = content.bounds();
+                    let bitmap = content.bitmapImageRepForCachingDisplayInRect(bounds).unwrap();
+                    content.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
+                    let png = unsafe {
+                        bitmap.representationUsingType_properties(
+                            NSBitmapImageFileType::PNG,
+                            &NSDictionary::new(),
+                        )
+                    }
+                    .unwrap();
+                    assert!(png.writeToFile_atomically(&NSString::from_str(&path.to_string_lossy()), true));
+                }
+                palette::search("zzzz");
+                assert!(palette::titles().is_empty());
+                assert!(palette::press(sel!(insertNewline:)));
+                assert!(palette::is_open(), "Enter without a match does nothing");
+                assert_eq!(workspace::terminal_views(&root_view).len(), panes);
+                assert!(palette::press(sel!(cancelOperation:)));
+                assert!(!palette::is_open(), "Esc closes it");
+                assert_eq!(workspace::terminal_views(&root_view).len(), panes);
+                // A saved space shows up and "der" runs the same split as ⌘D.
+                run(panel.id(), Command::Space(Space::Save(Some("paleta".into())))).unwrap();
+                palette::toggle(mtm);
+                palette::search("paleta");
+                assert_eq!(palette::titles(), vec!["Pensieve · Ir a: paleta".to_owned()]);
+                assert!(palette::press(sel!(cancelOperation:)));
+                palette::toggle(mtm);
+                palette::search("der");
+                assert_eq!(palette::titles()[0], "Geminio · Dividir a la derecha");
+                assert!(palette::press(sel!(insertNewline:)));
+                assert!(!palette::is_open());
+                assert_eq!(workspace::terminal_views(&root_view).len(), panes + 1);
+                for (view, pid) in workspace::terminal_views(&root_view).iter().zip(&pids) {
+                    assert_eq!(view.session().map(|session| session.pid), Some(*pid));
+                }
+            }
         }
         workspace.window.orderOut(None);
         println!(

@@ -11,6 +11,7 @@ Las historias HU-1 a HU-3 forman el MVP. HU-1 es la primera entrega seleccionada
 | HU-5 | Encontrar archivos y contenido con Potter Seeker | Navegar dentro de un repo o entre los repos de `mbv2` | Proyectos | M | HU-2 | proposed | — |
 | HU-6 | Gestionar archivos entre dos paneles con Potter Copier | Copiar, mover y renombrar sin salir de la terminal | Commander | L | HU-2 | proposed | — |
 | HU-7 | Controlar PotterDeck desde el shell con hechizos (`geminio`, `evanesco`, `portus`, `accio`, `pensieve`) | Dividir, moverse y guardar espacios sin ratón | Proyectos | M | HU-4 | done | [005-control](archive/005-control/spec.md) |
+| HU-8 | Ir a pestañas con `⌘1..9` y abrir acciones desde una paleta de comandos | Moverse y actuar sin recordar cada atajo ni hechizo | Proyectos | M | HU-7 | wip | [006-palette](changes/006-palette/spec.md) |
 
 ## Referencias
 

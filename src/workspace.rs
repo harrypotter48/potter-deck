@@ -8,7 +8,7 @@ use objc2::rc::{Retained, Weak};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
-    NSSplitView, NSSplitViewDelegate, NSTabView, NSTabViewDelegate, NSTabViewItem, NSView,
+    NSMenuItem, NSSplitView, NSSplitViewDelegate, NSTabView, NSTabViewDelegate, NSTabViewItem, NSView,
     NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSRect, NSSize, NSString};
@@ -25,6 +25,8 @@ mod control;
 mod layout;
 #[path = "workspace/menus.rs"]
 mod menus;
+#[path = "workspace/palette.rs"]
+pub(crate) mod palette;
 #[path = "workspace/panels.rs"]
 mod panels;
 #[path = "workspace/snapshot.rs"]
@@ -57,6 +59,18 @@ define_class!(
         fn applicationWillTerminate(&self, _notification: &NSNotification) {
             snapshot::save_on_exit();
             control::stop();
+        }
+    }
+
+    impl AppDelegate {
+        #[unsafe(method(potterSelectTab:))]
+        fn select_tab(&self, sender: &NSMenuItem) {
+            palette::select_number(sender.tag());
+        }
+
+        #[unsafe(method(potterPalette:))]
+        fn open_palette(&self, _sender: Option<&objc2::runtime::AnyObject>) {
+            palette::toggle(self.mtm());
         }
     }
 

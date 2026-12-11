@@ -47,10 +47,11 @@ pub enum Action {
     SplitDown,
     NextPanel,
     PreviousPanel,
+    Palette,
 }
 
 impl Action {
-    pub const ALL: [Action; 8] = [
+    pub const ALL: [Action; 9] = [
         Action::NewTab,
         Action::RenameTab,
         Action::ClosePanel,
@@ -59,6 +60,7 @@ impl Action {
         Action::SplitDown,
         Action::NextPanel,
         Action::PreviousPanel,
+        Action::Palette,
     ];
 
     pub fn name(self) -> &'static str {
@@ -71,6 +73,7 @@ impl Action {
             Action::SplitDown => "split_down",
             Action::NextPanel => "next_panel",
             Action::PreviousPanel => "previous_panel",
+            Action::Palette => "palette",
         }
     }
 
@@ -84,6 +87,7 @@ impl Action {
             Action::SplitDown => ('d', true),
             Action::NextPanel => (']', false),
             Action::PreviousPanel => ('[', false),
+            Action::Palette => ('p', true),
         };
         Shortcut {
             key,
@@ -139,7 +143,25 @@ impl Shortcut {
 
     fn is_reserved(self) -> bool {
         let plain = !self.shift && !self.option && !self.control;
-        plain && matches!(self.key, 'c' | 'v' | 'q')
+        plain && (matches!(self.key, 'c' | 'v' | 'q') || self.is_tab_number())
+    }
+
+    /// `⌘1` to `⌘9` always select tabs.
+    pub fn is_tab_number(self) -> bool {
+        !self.shift && !self.option && !self.control && matches!(self.key, '1'..='9')
+    }
+
+    /// The macOS way of writing it, for example `⇧⌘D`.
+    pub fn symbols(self) -> String {
+        let mut text = String::new();
+        for (on, symbol) in [(self.control, '⌃'), (self.option, '⌥'), (self.shift, '⇧')] {
+            if on {
+                text.push(symbol);
+            }
+        }
+        text.push('⌘');
+        text.push(self.key.to_ascii_uppercase());
+        text
     }
 }
 
@@ -180,7 +202,7 @@ pub struct Config {
     pub shell: Option<String>,
     /// Save tabs and splits on exit and rebuild them on the next launch.
     pub restore_layout: bool,
-    shortcuts: [Shortcut; 8],
+    shortcuts: [Shortcut; 9],
 }
 
 impl Default for Config {
@@ -302,7 +324,7 @@ fn apply(
                 .ok_or_else(|| format!("acción desconocida «{name}»"))?;
             let shortcut = Shortcut::parse(&text(value)?)?;
             if shortcut.is_reserved() {
-                return Err(format!("{shortcut} está reservado para copiar, pegar o salir"));
+                return Err(format!("{shortcut} está reservado para copiar, pegar, salir o ir a una pestaña"));
             }
             keys.insert(action, (shortcut, entry.line));
         }
@@ -402,7 +424,7 @@ scrollback = 2000
 [session]
 restore = true   # guarda pestañas y splits al salir y los recupera al abrir sin argumentos
 
-# Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V y ⌘Q están reservados.
+# Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V, ⌘Q y ⌘1 a ⌘9 están reservados.
 [keys]
 new_tab = "cmd+t"
 rename_tab = "cmd+shift+r"
@@ -412,6 +434,7 @@ split_right = "cmd+d"
 split_down = "cmd+shift+d"
 next_panel = "cmd+]"
 previous_panel = "cmd+["
+palette = "cmd+shift+p"
 "##;
 
 static LIVE: OnceLock<RwLock<Arc<Config>>> = OnceLock::new();
