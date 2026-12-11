@@ -1,5 +1,5 @@
 // Acceptance scenarios for 005-control: command wire format and geometry.
-use potterdeck::term::{Command, Direction, Focus, neighbor};
+use potterdeck::term::{Command, Direction, Focus, Space, neighbor};
 
 #[test]
 fn commands_round_trip_and_reject_garbage() {
@@ -14,10 +14,15 @@ fn commands_round_trip_and_reject_garbage() {
         Command::Focus(Focus::Next),
         Command::Focus(Focus::Previous),
         Command::Focus(Focus::Toward(Down)),
+        Command::Space(Space::Save(None)),
+        Command::Space(Space::Save(Some("mbv2".into()))),
+        Command::Space(Space::Open("synapse".into())),
+        Command::Space(Space::Close(None)),
+        Command::Space(Space::Close(Some("rigor-kit".into()))),
     ] {
         assert_eq!(Command::decode(&command.encode()), Some(command));
     }
-    for text in ["", "split", "split sideways", "split right now", "close now", "focus", "tab new", "Split right"] {
+    for text in ["", "split", "split sideways", "split right now", "close now", "focus", "tab new", "Split right", "space", "space open", "space open ../x", "space save a/b", "space close a b", "space forget x", "space save save"] {
         assert_eq!(Command::decode(text), None, "{text:?}");
     }
 }

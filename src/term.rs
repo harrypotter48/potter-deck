@@ -7,18 +7,19 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
-use crate::config;
+use crate::{config, layout};
 pub use control::Control;
 use control::send;
-pub use command::{Command, Direction, Focus, Request, neighbor};
+pub use command::{Command, Direction, Focus, Request, Space, neighbor};
 pub use target::{OpenRequest, OpenTarget, resolve};
 
 const SOCKET_ENV: &str = "POTTERDECK_SOCKET";
 const PANE_ENV: &str = "POTTERDECK_PANE";
 
 /// Names PotterDeck links into every shell's PATH.
-pub const COMMANDS: [&str; 9] = [
-    "alohamora", "reparo", "revelio", "hechizos", "geminio", "evanesco", "portus", "accio", "term",
+pub const COMMANDS: [&str; 10] = [
+    "alohamora", "reparo", "revelio", "hechizos", "geminio", "evanesco", "portus", "accio", "pensieve",
+    "term",
 ];
 
 const GRIMORIO: &str = "\
@@ -29,12 +30,16 @@ Grimorio de PotterDeck
   evanesco           Hace desaparecer el panel
   portus             Abre una pestaña nueva
   accio <lado>       Trae el foco: right, left, up, down, next o prev
+  pensieve save [n]  Guarda esta pestaña con todas sus divisiones como espacio «n»
+  pensieve <n>       Abre el espacio «n» (o va a él si ya está abierto)
+  pensieve close [n] Cierra el espacio «n» (por defecto, el de esta pestaña)
+  pensieve list      Lista los espacios · pensieve forget <n> borra uno
   reparo             Abre config.toml para ajustar fuente, colores y atajos
   revelio            Revela errores ocultos en config.toml (valida el archivo)
   hechizos           Muestra este grimorio
 
 Versión muggle: term open <ruta> · term split <lado> · term close · term tab new
-               term focus <lado> · term config [path|check|default] · term help
+               term focus <lado> · term layout save|open|close|list|delete · term config [path|check|default] · term help
 ";
 
 pub fn invoked_as_command() -> bool {
@@ -87,6 +92,27 @@ pub fn run_command(args: &[OsString]) -> Result<(), String> {
             };
             send_command(Command::Focus(focus))
         }
+        ("pensieve", []) | ("pensieve", ["list"]) | ("term", ["layout", "list"]) => list_spaces(),
+        ("pensieve", ["forget", name]) | ("term", ["layout", "delete", name]) => {
+            layout::forget_space(name)?;
+            println!("El recuerdo «{name}» se borró del Pensadero.");
+            Ok(())
+        }
+        ("pensieve", ["save", rest @ ..]) | ("term", ["layout", "save", rest @ ..]) if rest.len() <= 1 => {
+            let name = named(rest.first())?;
+            cast(Command::Space(Space::Save(name)), "Guardando la pestaña en el Pensadero…")
+        }
+        ("pensieve", ["close", rest @ ..]) | ("term", ["layout", "close", rest @ ..]) if rest.len() <= 1 => {
+            let name = named(rest.first())?;
+            cast(Command::Space(Space::Close(name)), "El recuerdo se desvanece…")
+        }
+        ("pensieve", [name]) | ("term", ["layout", "open", name]) => {
+            layout::check_space_name(name)?;
+            cast(
+                Command::Space(Space::Open((*name).to_owned())),
+                &format!("Sumergiéndote en el recuerdo «{name}»…"),
+            )
+        }
         ("accio", _) => Err("Accio necesita un lado: accio <right|left|up|down|next|prev>".into()),
         _ => Err(USAGE.into()),
     }
@@ -114,6 +140,23 @@ fn cast(command: Command, announcement: &str) -> Result<(), String> {
     deck()?;
     println!("{announcement}");
     send_command(command)
+}
+
+fn named(word: Option<&&str>) -> Result<Option<String>, String> {
+    word.map(|name| layout::check_space_name(name).map(|()| (*name).to_owned())).transpose()
+}
+
+fn list_spaces() -> Result<(), String> {
+    let names = layout::list_spaces();
+    if names.is_empty() {
+        println!("El Pensadero está vacío, muggle. Guarda uno con `pensieve save <nombre>`.");
+    } else {
+        println!("Recuerdos en el Pensadero:");
+        for name in names {
+            println!("  {name}");
+        }
+    }
+    Ok(())
 }
 
 /// The window socket and the panel this shell lives in.

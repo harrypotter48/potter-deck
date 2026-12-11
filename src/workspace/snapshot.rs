@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSSplitView, NSTabView, NSView};
+use objc2_app_kit::{NSSplitView, NSTabView, NSTabViewItem, NSView};
 use objc2_foundation::NSRect;
 use potterdeck::config;
 use potterdeck::layout::{self, Node, Saved, Tab};
@@ -12,6 +12,7 @@ use super::{
     layout::{container, divider, half_frame, split_extent},
     panels::slot,
     running_tabs,
+    tabs::{insert_tab, set_space, space_of},
 };
 use crate::terminal_view::TerminalView;
 
@@ -22,22 +23,35 @@ pub(crate) fn capture() -> Option<Saved> {
 }
 
 pub(crate) fn capture_from(tabs: &NSTabView) -> Option<Saved> {
-    let mtm = tabs.mtm();
-    let mut saved = Vec::new();
     let selected = tabs.selectedTabViewItem();
+    let mut saved = Vec::new();
     let mut selected_index = 0;
     for tab in tabs.tabViewItems().iter() {
-        // In IDE mode the shell layout is the first subview, hidden behind the editor.
-        let Some(root) = tab.view(mtm).and_then(|root| root.subviews().firstObject()) else {
-            continue;
-        };
-        let Some(node) = node(&root) else { continue };
+        let Some(captured) = capture_tab(&tab) else { continue };
         if selected.as_ref().is_some_and(|current| std::ptr::eq(&**current, &*tab)) {
             selected_index = saved.len();
         }
-        saved.push(Tab { label: tab.label().to_string(), root: node });
+        saved.push(captured);
     }
     (!saved.is_empty()).then_some(Saved { selected: selected_index, tabs: saved })
+}
+
+/// One tab with all its splits; `None` if it has no shell layout.
+pub(crate) fn capture_tab(tab: &NSTabViewItem) -> Option<Tab> {
+    // In IDE mode the shell layout is the first subview, hidden behind the editor.
+    let root = tab.view(MainThreadMarker::new()?)?.subviews().firstObject()?;
+    Some(Tab { label: tab.label().to_string(), space: space_of(tab), root: node(&root)? })
+}
+
+/// Adds `tab` as the last tab, selects it and records the workspace it belongs to.
+pub(crate) fn insert(tabs: &NSTabView, tab: &Tab) {
+    let mtm = tabs.mtm();
+    let area = tabs.contentRect();
+    let view = build(mtm, area, &tab.root);
+    insert_tab(tabs, &tab.label, &container(mtm, area, &view));
+    if let (Some(space), Some(item)) = (tab.space.as_deref(), tabs.selectedTabViewItem()) {
+        set_space(&item, Some(space));
+    }
 }
 
 pub(crate) fn node(view: &NSView) -> Option<Node> {

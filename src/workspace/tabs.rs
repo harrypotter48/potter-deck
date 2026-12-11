@@ -83,3 +83,21 @@ pub(super) fn insert_tab(tabs: &NSTabView, label: &str, view: &NSView) {
         first.focus();
     }
 }
+
+const SPACE_PREFIX: &str = "space:";
+
+/// The `pensieve` workspace a tab belongs to; kept in the tab's identifier.
+pub(crate) fn space_of(tab: &NSTabViewItem) -> Option<String> {
+    let identifier = tab.identifier()?;
+    let text = identifier.downcast_ref::<NSString>()?.to_string();
+    text.strip_prefix(SPACE_PREFIX).map(str::to_owned)
+}
+
+pub(crate) fn set_space(tab: &NSTabViewItem, space: Option<&str>) {
+    let identifier = NSString::from_str(&match space {
+        Some(name) => format!("{SPACE_PREFIX}{name}"),
+        None => tab.label().to_string(),
+    });
+    let identifier: &AnyObject = &identifier;
+    unsafe { tab.setIdentifier(Some(identifier)) };
+}

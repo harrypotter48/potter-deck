@@ -429,6 +429,56 @@ fn main() {
                 tabs_before
             );
             assert!(run(u64::MAX, Command::Close).is_err());
+            // pensieve: a workspace is one tab with all its splits.
+            {
+                use potterdeck::term::Space;
+                let tab_count = || workspace.tabs.numberOfTabViewItems();
+                let selected = || {
+                    workspace
+                        .tabs
+                        .indexOfTabViewItem(&workspace.tabs.selectedTabViewItem().unwrap())
+                };
+                let pane_in = |index: isize| {
+                    let tab = workspace.tabs.tabViewItemAtIndex(index);
+                    workspace::terminal_views(&tab.view(mtm).unwrap())[0].id()
+                };
+                let panes_in = |index: isize| {
+                    let tab = workspace.tabs.tabViewItemAtIndex(index);
+                    workspace::terminal_views(&tab.view(mtm).unwrap()).len()
+                };
+                let newest = tab_count() - 1;
+                let first_panes = panes_in(0);
+                // Untagged tabs have no space to save to or close.
+                assert!(run(origin.id(), Command::Space(Space::Save(None))).is_err());
+                assert!(run(origin.id(), Command::Space(Space::Close(None))).is_err());
+                run(origin.id(), Command::Space(Space::Save(Some("alfa".into())))).unwrap();
+                run(pane_in(newest), Command::Space(Space::Save(Some("beta".into())))).unwrap();
+                assert_eq!(selected(), newest);
+                // Open of an open space selects it and adds nothing.
+                let count = tab_count();
+                run(pane_in(newest), Command::Space(Space::Open("alfa".into()))).unwrap();
+                assert_eq!((tab_count(), selected()), (count, 0));
+                run(origin.id(), Command::Space(Space::Open("beta".into()))).unwrap();
+                assert_eq!((tab_count(), selected()), (count, newest));
+                // Closing another space from here keeps this tab selected.
+                run(pane_in(newest), Command::Space(Space::Close(Some("alfa".into())))).unwrap();
+                assert_eq!(tab_count(), count - 1);
+                assert_eq!(selected(), newest - 1, "still on beta");
+                // Reopening rebuilds every split in a new, selected tab.
+                run(pane_in(newest - 1), Command::Space(Space::Open("alfa".into()))).unwrap();
+                assert_eq!((tab_count(), selected()), (count, count - 1));
+                assert_eq!(panes_in(count - 1), first_panes);
+                let reopened = workspace.tabs.selectedTabViewItem().unwrap();
+                assert_eq!(reopened.label().to_string(), "alfa");
+                // Errors leave everything alone.
+                assert!(run(pane_in(0), Command::Space(Space::Close(Some("nada".into())))).is_err());
+                assert!(run(pane_in(0), Command::Space(Space::Open("nada".into()))).is_err());
+                assert!(run(pane_in(0), Command::Space(Space::Open("../x".into()))).is_err());
+                assert_eq!(tab_count(), count);
+                // Without a name, close takes the invoking tab's own space.
+                run(pane_in(count - 1), Command::Space(Space::Close(None))).unwrap();
+                assert_eq!(tab_count(), count - 1);
+            }
         }
         workspace.window.orderOut(None);
         println!(

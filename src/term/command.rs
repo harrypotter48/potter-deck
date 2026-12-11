@@ -1,5 +1,6 @@
 //! Layout commands sent from a shell to its window (`geminio`, `evanesco`, `portus`, `accio`).
 use super::target::OpenRequest;
+use crate::layout::valid_space_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -39,16 +40,25 @@ pub enum Focus {
     Previous,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `pensieve` actions that need the window; list and forget only touch files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Space {
+    Save(Option<String>),
+    Open(String),
+    Close(Option<String>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Split(Direction),
     Close,
     NewTab,
     Focus(Focus),
+    Space(Space),
 }
 
 impl Command {
-    pub fn encode(self) -> String {
+    pub fn encode(&self) -> String {
         match self {
             Self::Split(direction) => format!("split {}", direction.name()),
             Self::Close => "close".into(),
@@ -56,6 +66,11 @@ impl Command {
             Self::Focus(Focus::Toward(direction)) => format!("focus {}", direction.name()),
             Self::Focus(Focus::Next) => "focus next".into(),
             Self::Focus(Focus::Previous) => "focus prev".into(),
+            Self::Space(Space::Save(None)) => "space save".into(),
+            Self::Space(Space::Save(Some(name))) => format!("space save {name}"),
+            Self::Space(Space::Open(name)) => format!("space open {name}"),
+            Self::Space(Space::Close(None)) => "space close".into(),
+            Self::Space(Space::Close(Some(name))) => format!("space close {name}"),
         }
     }
 
@@ -68,6 +83,19 @@ impl Command {
             ("focus", Some("next")) => Self::Focus(Focus::Next),
             ("focus", Some("prev")) => Self::Focus(Focus::Previous),
             ("focus", Some(direction)) => Self::Focus(Focus::Toward(Direction::parse(direction)?)),
+            ("space", Some(action)) => {
+                let name = match words.next() {
+                    Some(name) if valid_space_name(name) => Some(name.to_owned()),
+                    Some(_) => return None,
+                    None => None,
+                };
+                Self::Space(match (action, name) {
+                    ("save", name) => Space::Save(name),
+                    ("close", name) => Space::Close(name),
+                    ("open", Some(name)) => Space::Open(name),
+                    _ => return None,
+                })
+            }
             _ => return None,
         };
         words.next().is_none().then_some(command)

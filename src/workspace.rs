@@ -149,8 +149,7 @@ impl Workspace {
         let area = tabs.contentRect();
         if let Some(saved) = restore {
             for tab in &saved.tabs {
-                let view = snapshot::build(mtm, area, &tab.root);
-                insert_tab(&tabs, &tab.label, &container(mtm, area, &view));
+                snapshot::insert(&tabs, tab);
             }
             if let Ok(index) = isize::try_from(saved.selected) {
                 tabs.selectTabViewItemAtIndex(index);
