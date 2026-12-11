@@ -125,3 +125,18 @@ fn shell_clipboard_requests_do_not_forward_clipboard_data() {
     assert!(pane.write(b"printf '\\033]52;c;?\\007'; stty -echo; read -t 0.3 -k 1 reply; print -r -- \"<$reply>\" > probe; stty echo\r".to_vec()));
     wait_for(|| saw_file(&dir.path().join("probe"), "<>"));
 }
+
+#[test]
+fn a_fresh_shell_never_reports_the_launcher_directory() {
+    // The child may still sit in the app's directory right after fork; the live directory must not show it.
+    let target = tempfile::tempdir().unwrap();
+    let target = target.path().canonicalize().unwrap();
+    let mut wrong = 0;
+    for _ in 0..40 {
+        let session = Session::spawn(&target, SIZE, None, || {}).unwrap();
+        if session.current_directory() != target {
+            wrong += 1;
+        }
+    }
+    assert_eq!(wrong, 0, "fresh shells reported another directory");
+}

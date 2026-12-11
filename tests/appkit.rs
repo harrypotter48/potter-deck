@@ -400,6 +400,27 @@ fn main() {
             let before = workspace::terminal_views(&root_view);
             let origin = before[0].clone();
             let origin_pid = origin.session().unwrap().pid;
+            // A split or tab opens where the shell is now, not where it started.
+            let moved = root.path().join("cd-target");
+            fs::create_dir(&moved).unwrap();
+            let moved = moved.canonicalize().unwrap();
+            origin.session().unwrap().write(format!("cd '{}'\n", moved.display()).into_bytes());
+            wait_for(|| (origin.live_directory().canonicalize().ok()? == moved).then_some(()));
+            let known: Vec<u64> = workspace::terminal_views(&root_view).iter().map(|pane| pane.id()).collect();
+            let newest_pane = |expected: usize| {
+                let panes = workspace::terminal_views(&root_view);
+                assert_eq!(panes.len(), expected);
+                panes.into_iter().find(|pane| !known.contains(&pane.id())).unwrap()
+            };
+            workspace::split(&origin, true); // what ⌘D calls
+            let fresh = newest_pane(known.len() + 1);
+            assert_eq!(fresh.session().unwrap().directory.canonicalize().unwrap(), moved, "⌘D");
+            workspace::close_panel(&fresh);
+            run(origin.id(), Command::Split(Direction::Down)).unwrap(); // geminio
+            let fresh = newest_pane(known.len() + 1);
+            assert_eq!(fresh.session().unwrap().directory.canonicalize().unwrap(), moved, "geminio");
+            workspace::close_panel(&fresh);
+            assert_eq!(workspace::terminal_views(&root_view).len(), known.len());
             for (direction, expect_before) in [(Direction::Left, true), (Direction::Right, false)] {
                 let count = workspace::terminal_views(&root_view).len();
                 run(origin.id(), Command::Split(direction)).unwrap();
