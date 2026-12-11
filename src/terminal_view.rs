@@ -79,6 +79,11 @@ define_class!(
             self.sync_size();
         }
 
+        #[unsafe(method(isOpaque))]
+        fn is_opaque(&self) -> bool {
+            config::current().window_opacity >= 1.0
+        }
+
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             self.draw_contents();

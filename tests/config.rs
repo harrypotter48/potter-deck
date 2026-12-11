@@ -91,3 +91,22 @@ fn default_file_is_created_once_and_never_overwritten() {
     fs::remove_file(&file).unwrap();
     assert_eq!(config::load().0, Config::default());
 }
+
+#[test]
+fn window_opacity_and_blur_are_read_and_validated() {
+    // 007 RF-1, RF-3, RF-6, RF-7, INV-2
+    let (config, warnings) = config::parse("[window]\nopacity = 0.8\nblur = true\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!((config.window_opacity, config.window_blur), (0.8, true));
+    assert_eq!(Config::default().window_opacity, 1.0);
+    for bad in ["opacity = 2", "opacity = 0.1", "opacity = \"x\""] {
+        let (config, warnings) = config::parse(&format!("[window]\n{bad}\n[colors]\ncursor = \"#ffffff\"\n"));
+        assert_eq!(warnings.len(), 1, "{bad}: {warnings:?}");
+        assert_eq!(config.window_opacity, 1.0);
+        assert_eq!(config.cursor.r, 255);
+    }
+    let (_, warnings) = config::parse("[window]\nblur = true\n");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let (_, warnings) = config::parse("[window]\nblur = \"si\"\n");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}

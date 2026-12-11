@@ -198,6 +198,10 @@ pub struct Config {
     pub ansi: [Rgb; 16],
     pub border_color: Rgb,
     pub border_width: f64,
+    /// Opacity of the default background, from 0.2 to 1.0.
+    pub window_opacity: f64,
+    /// Blur what is behind the window (only visible when `window_opacity < 1`).
+    pub window_blur: bool,
     pub scrollback: usize,
     pub shell: Option<String>,
     /// Save tabs and splits on exit and rebuild them on the next launch.
@@ -217,6 +221,8 @@ impl Default for Config {
             ansi: ANSI,
             border_color: rgb(143, 206, 255),
             border_width: 2.0,
+            window_opacity: 1.0,
+            window_blur: false,
             scrollback: 2_000,
             shell: None,
             restore_layout: true,
@@ -248,6 +254,9 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
         }
     }
     resolve_shortcuts(&mut config, keys, &mut warnings);
+    if config.window_blur && config.window_opacity >= 1.0 {
+        warnings.push("[window] blur no se nota con opacity = 1.0; baja opacity para verlo".into());
+    }
     warnings.sort_by_key(|warning| {
         warning
             .strip_prefix("línea ")
@@ -299,6 +308,13 @@ fn apply(
         }
         ("border", "color") => config.border_color = color(value)?,
         ("border", "width") => config.border_width = number(value, 0.0, 10.0)?,
+        ("window", "opacity") => config.window_opacity = number(value, 0.2, 1.0)?,
+        ("window", "blur") => {
+            let Value::Flag(flag) = value else {
+                return Err("blur debe ser true o false".into());
+            };
+            config.window_blur = *flag;
+        }
         ("terminal", "scrollback") => {
             let lines = number(value, 0.0, 100_000.0)?;
             if lines.fract() != 0.0 {
@@ -416,6 +432,11 @@ ansi = [
 [border]
 color = "#8fceff"
 width = 2
+
+# Transparencia del fondo (0.2 a 1.0) y desenfoque de lo que hay detrás.
+[window]
+# opacity = 1.0
+# blur = false
 
 [terminal]
 scrollback = 2000

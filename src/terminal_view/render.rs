@@ -6,7 +6,8 @@ use alacritty_terminal::term::point_to_viewport;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, Rgb};
 use objc2::{DefinedClass, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSFontAttributeName, NSForegroundColorAttributeName, NSStringDrawing,
+    NSBezierPath, NSColor, NSCompositingOperation, NSFontAttributeName, NSForegroundColorAttributeName,
+    NSRectFillUsingOperation, NSStringDrawing,
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSString};
 use potterdeck::config::{self, Config};
@@ -26,7 +27,7 @@ impl TerminalView {
             attributes: HashMap::new(),
             colors: HashMap::new(),
         };
-        painter.fill(bounds, bg);
+        painter.clear(bounds, bg, config.window_opacity);
 
         match &state.session {
             Err(error) => painter.text(error, NSPoint::new(INSET, INSET), cursor_rgb),
@@ -192,6 +193,21 @@ impl Painter<'_> {
                 )
             })
             .clone()
+    }
+
+    /// Paints the default background with the window opacity, replacing what was there.
+    fn clear(&mut self, area: NSRect, rgb: Rgb, opacity: f64) {
+        if opacity >= 1.0 {
+            return self.fill(area, rgb);
+        }
+        let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+            f64::from(rgb.r) / 255.0,
+            f64::from(rgb.g) / 255.0,
+            f64::from(rgb.b) / 255.0,
+            opacity,
+        );
+        color.setFill();
+        NSRectFillUsingOperation(area, NSCompositingOperation::Copy);
     }
 
     fn fill(&mut self, area: NSRect, rgb: Rgb) {

@@ -151,6 +151,7 @@ impl Workspace {
         window.setTitle(&NSString::from_str("PotterDeck"));
         window.setContentMinSize(NSSize::new(400.0, 270.0));
         window.center();
+        apply_window_style(&window);
 
         let tabs: Retained<WorkspaceTabs> = unsafe {
             msg_send![WorkspaceTabs::alloc(mtm), initWithFrame: rect(0.0, 0.0, 1120.0, 720.0)]
@@ -228,4 +229,39 @@ pub(crate) fn running_tabs() -> Option<Retained<NSTabView>> {
 
 fn tabs_for(panel: &TerminalView) -> Option<Retained<NSTabView>> {
     panel.window()?.contentView()?.downcast().ok()
+}
+
+const BLUR_ID: &str = "potterdeck-blur";
+
+/// Applies `[window] opacity` and `blur`: a clear window, with a vibrancy layer behind the content when asked.
+pub(crate) fn apply_window_style(window: &NSWindow) {
+    use objc2_app_kit::{
+        NSAutoresizingMaskOptions, NSColor, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+        NSUserInterfaceItemIdentification, NSVisualEffectState, NSVisualEffectView, NSWindowOrderingMode,
+    };
+    let config = potterdeck::config::current();
+    let clear = config.window_opacity < 1.0;
+    window.setOpaque(!clear);
+    let background = if clear { NSColor::clearColor() } else { NSColor::windowBackgroundColor() };
+    window.setBackgroundColor(Some(&background));
+    let (Some(content), Some(mtm)) = (window.contentView(), MainThreadMarker::new()) else { return };
+    let Some(frame) = (unsafe { content.superview() }) else { return };
+    let existing = frame
+        .subviews()
+        .iter()
+        .find(|view| view.identifier().is_some_and(|id| id.to_string() == BLUR_ID));
+    if clear && config.window_blur {
+        if existing.is_some() {
+            return;
+        }
+        let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), content.frame());
+        effect.setIdentifier(Some(&NSString::from_str(BLUR_ID)));
+        effect.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+        effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        effect.setState(NSVisualEffectState::Active);
+        effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+        frame.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, Some(&content));
+    } else if let Some(view) = existing {
+        view.removeFromSuperview();
+    }
 }

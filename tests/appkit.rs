@@ -589,6 +589,28 @@ fn main() {
                 }
             }
         }
+        {
+            // 007: opacity and blur reach the real window and views.
+            let blur_views = || {
+                let content = workspace.window.contentView().unwrap();
+                let frame = unsafe { content.superview() }.unwrap();
+                frame.subviews().iter().filter(|view| objc2_app_kit::NSUserInterfaceItemIdentification::identifier(&**view).is_some_and(|id| id.to_string() == "potterdeck-blur")).count()
+            };
+            let mut translucent = potterdeck::config::Config::default();
+            translucent.window_opacity = 0.8;
+            translucent.window_blur = true;
+            potterdeck::config::set(translucent);
+            workspace::apply_window_style(&workspace.window);
+            workspace::apply_window_style(&workspace.window);
+            assert!(!workspace.window.isOpaque());
+            assert_eq!(blur_views(), 1, "el desenfoque no se duplica");
+            assert!(!workspace::terminal_views(&root_view)[0].isOpaque());
+            potterdeck::config::set(potterdeck::config::Config::default());
+            workspace::apply_window_style(&workspace.window);
+            assert!(workspace.window.isOpaque());
+            assert_eq!(blur_views(), 0);
+            assert!(workspace::terminal_views(&root_view)[0].isOpaque());
+        }
         workspace.window.orderOut(None);
         println!(
             "AppKit: cuatro splits, portapapeles, redimensionado, cierre de paneles y renombrado verificados."
