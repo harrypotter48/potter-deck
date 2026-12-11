@@ -3,7 +3,7 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::symlink;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::{OpenRequest, OpenTarget, PANE_ENV, SOCKET_ENV};
+use super::{Command, OpenRequest, OpenTarget, PANE_ENV, Request, SOCKET_ENV};
 
 const MAX_PATH_BYTES: usize = 16_384;
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -24,7 +24,7 @@ pub struct Control {
 impl Control {
     pub fn new(
         executable: &Path,
-        receive: impl Fn(OpenRequest) -> Result<(), String> + Send + 'static,
+        receive: impl Fn(Request) -> Result<(), String> + Send + 'static,
     ) -> io::Result<Self> {
         // A short, private directory also keeps the socket below Darwin's path limit.
         let directory = tempfile::Builder::new()
@@ -98,22 +98,27 @@ impl Drop for Control {
     }
 }
 
-pub(super) fn send_open(socket: &Path, request: OpenRequest) -> Result<(), String> {
+pub(super) fn send(socket: &Path, request: Request) -> Result<(), String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|error| format!("No se pudo conectar a PotterDeck: {error}"))?;
     stream
         .set_read_timeout(Some(TIMEOUT))
         .map_err(|error| error.to_string())?;
-    let (path, line, tag) = match request.target {
-        OpenTarget::Folder(path) => (path, 0, 0),
-        OpenTarget::File { path, line } => (path, line.unwrap_or(0), 1),
+    let (pane, line, tag, payload) = match request {
+        Request::Open(OpenRequest { pane, target }) => match target {
+            OpenTarget::Folder(path) => (pane, 0, 0, path.into_os_string().into_vec()),
+            OpenTarget::File { path, line } => {
+                (pane, line.unwrap_or(0), 1, path.into_os_string().into_vec())
+            }
+        },
+        Request::Command { pane, command } => (pane, 0, 2, command.encode().into_bytes()),
     };
-    let path = path.as_os_str().as_bytes();
+    let path = &payload[..];
     if path.len() > MAX_PATH_BYTES {
         return Err("La ruta es demasiado larga.".into());
     }
     let mut bytes = Vec::with_capacity(13 + path.len());
-    bytes.extend(request.pane.to_be_bytes());
+    bytes.extend(pane.to_be_bytes());
     bytes.extend(line.to_be_bytes());
     bytes.push(tag);
     bytes.extend(path);
@@ -139,18 +144,29 @@ pub(super) fn send_open(socket: &Path, request: OpenRequest) -> Result<(), Strin
     }
 }
 
-fn read_request(stream: &mut UnixStream) -> io::Result<OpenRequest> {
+fn read_request(stream: &mut UnixStream) -> io::Result<Request> {
     let mut header = [0; 13];
     stream.read_exact(&mut header)?;
     let pane = u64::from_be_bytes(header[..8].try_into().unwrap());
     let line = u32::from_be_bytes(header[8..12].try_into().unwrap());
-    let mut path = Vec::new();
+    let mut payload = Vec::new();
     stream
         .take((MAX_PATH_BYTES + 1) as u64)
-        .read_to_end(&mut path)?;
-    let path = PathBuf::from(OsString::from_vec(path));
-    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Solicitud term open inválida.");
-    if !path.is_absolute() || path.as_os_str().len() > MAX_PATH_BYTES {
+        .read_to_end(&mut payload)?;
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Solicitud de PotterDeck inválida.");
+    if payload.len() > MAX_PATH_BYTES {
+        return Err(invalid());
+    }
+    if header[12] == 2 {
+        let command = std::str::from_utf8(&payload)
+            .ok()
+            .and_then(Command::decode)
+            .filter(|_| line == 0)
+            .ok_or_else(invalid)?;
+        return Ok(Request::Command { pane, command });
+    }
+    let path = PathBuf::from(OsString::from_vec(payload));
+    if !path.is_absolute() {
         return Err(invalid());
     }
     let target = match header[12] {
@@ -161,5 +177,5 @@ fn read_request(stream: &mut UnixStream) -> io::Result<OpenRequest> {
         },
         _ => return Err(invalid()),
     };
-    Ok(OpenRequest { pane, target })
+    Ok(Request::Open(OpenRequest { pane, target }))
 }

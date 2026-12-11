@@ -17,6 +17,8 @@ use potterdeck::term::Control;
 
 use crate::terminal_view::{TerminalView, rect};
 
+#[path = "workspace/commands.rs"]
+pub(crate) mod commands;
 #[path = "workspace/control.rs"]
 mod control;
 #[path = "workspace/layout.rs"]

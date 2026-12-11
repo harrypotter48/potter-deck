@@ -392,6 +392,44 @@ fn main() {
         assert!(item.keyEquivalentModifierMask().contains(NSEventModifierFlags::Option));
         potterdeck::config::set(potterdeck::config::Config::default());
         terminal_view::reload_all();
+        // 005-control: geminio, accio, portus and evanesco on the live window.
+        {
+            use potterdeck::term::{Command, Direction, Focus};
+            let run = |pane: u64, command| workspace::commands::run(pane, command);
+            let root_view = workspace.tabs.selectedTabViewItem().unwrap().view(mtm).unwrap();
+            let before = workspace::terminal_views(&root_view);
+            let origin = before[0].clone();
+            let origin_pid = origin.session().unwrap().pid;
+            for (direction, expect_before) in [(Direction::Left, true), (Direction::Right, false)] {
+                let count = workspace::terminal_views(&root_view).len();
+                run(origin.id(), Command::Split(direction)).unwrap();
+                workspace.window.layoutIfNeeded();
+                let panes = workspace::terminal_views(&root_view);
+                assert_eq!(panes.len(), count + 1, "{direction:?}");
+                assert_eq!(origin.session().unwrap().pid, origin_pid);
+                let fresh = panes.iter().find(|pane| pane.id() != origin.id() && !before.iter().any(|old| old.id() == pane.id()) && pane.session().is_some()).unwrap().clone();
+                assert!(has_focus(&workspace, &fresh), "new panel takes focus");
+                let fresh_x = fresh.convertRect_toView(fresh.bounds(), None).origin.x;
+                let now_x = origin.convertRect_toView(origin.bounds(), None).origin.x;
+                assert_eq!(fresh_x < now_x, expect_before, "{direction:?}: {fresh_x} vs {now_x}");
+                // accio goes back toward the original panel, then close removes only the new one.
+                let back = if expect_before { Direction::Right } else { Direction::Left };
+                run(fresh.id(), Command::Focus(Focus::Toward(back))).unwrap();
+                assert!(has_focus(&workspace, &origin), "accio {back:?}");
+                run(fresh.id(), Command::Close).unwrap();
+                assert_eq!(workspace::terminal_views(&root_view).len(), count);
+            }
+            // The edge has no neighbour: nothing changes and it is not an error.
+            run(origin.id(), Command::Focus(Focus::Toward(Direction::Up))).unwrap();
+            let tabs_before = workspace.tabs.numberOfTabViewItems();
+            run(origin.id(), Command::NewTab).unwrap();
+            assert_eq!(workspace.tabs.numberOfTabViewItems(), tabs_before + 1);
+            assert_eq!(
+                workspace.tabs.indexOfTabViewItem(&workspace.tabs.selectedTabViewItem().unwrap()),
+                tabs_before
+            );
+            assert!(run(u64::MAX, Command::Close).is_err());
+        }
         workspace.window.orderOut(None);
         println!(
             "AppKit: cuatro splits, portapapeles, redimensionado, cierre de paneles y renombrado verificados."

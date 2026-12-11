@@ -42,10 +42,7 @@ pub(crate) fn capture_from(tabs: &NSTabView) -> Option<Saved> {
 
 pub(crate) fn node(view: &NSView) -> Option<Node> {
     if let Some(terminal) = view.downcast_ref::<TerminalView>() {
-        let directory = terminal
-            .session()
-            .map_or_else(|| terminal.directory().to_owned(), |session| session.current_directory());
-        return Some(Node::Pane(directory));
+        return Some(Node::Pane(terminal.live_directory()));
     }
     if let Some(split) = view.downcast_ref::<NSSplitView>() {
         let children = split.arrangedSubviews();

@@ -10,6 +10,11 @@ use objc2_foundation::NSRect;
 use std::path::Path;
 
 pub(crate) fn split(current: &TerminalView, vertical: bool) {
+    split_toward(current, vertical, false);
+}
+
+/// Splits `current`; `before` puts the new panel left of / above it.
+pub(crate) fn split_toward(current: &TerminalView, vertical: bool, before: bool) {
     if crate::ide::contains(current.id()) {
         return;
     }
@@ -20,15 +25,20 @@ pub(crate) fn split(current: &TerminalView, vertical: bool) {
     let frame = wrapper.bounds();
     let new_view = divider(mtm, frame, vertical);
     let existing_slot = NSView::initWithFrame(NSView::alloc(mtm), half_frame(frame, vertical));
-    let new_slot = slot(mtm, half_frame(frame, vertical), current.directory());
+    let new_slot = slot(mtm, half_frame(frame, vertical), &current.live_directory());
     let Some(current_view) = (unsafe { Retained::retain(std::ptr::from_ref(current).cast_mut()) })
     else {
         return;
     };
     current.removeFromSuperview();
     fit(&existing_slot, &current_view);
-    new_view.addArrangedSubview(&existing_slot);
-    new_view.addArrangedSubview(&new_slot);
+    if before {
+        new_view.addArrangedSubview(&new_slot);
+        new_view.addArrangedSubview(&existing_slot);
+    } else {
+        new_view.addArrangedSubview(&existing_slot);
+        new_view.addArrangedSubview(&new_slot);
+    }
     fit(&wrapper, &new_view);
     equalize(&new_view);
     if let Some(new_panel) = terminal_views(&new_slot).first() {

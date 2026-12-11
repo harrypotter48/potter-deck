@@ -282,9 +282,10 @@ impl TerminalView {
         self.ivars().session.as_ref().ok()
     }
 
-    pub(crate) fn directory(&self) -> &Path {
+    /// Where this shell is now; new panels and tabs start there.
+    pub(crate) fn live_directory(&self) -> PathBuf {
         self.session()
-            .map_or(&self.ivars().directory, |session| &session.directory)
+            .map_or_else(|| self.ivars().directory.clone(), Session::current_directory)
     }
 
     pub(crate) fn focus(&self) {
@@ -360,6 +361,10 @@ impl TerminalView {
 }
 
 /// Applies the live configuration to every terminal view, including hidden ones.
+pub(crate) fn find(id: u64) -> Option<Retained<TerminalView>> {
+    VIEWS.with(|views| views.borrow().get(&id).and_then(Weak::load))
+}
+
 pub(crate) fn reload_all() {
     let views: Vec<_> = VIEWS.with(|views| views.borrow().values().filter_map(Weak::load).collect());
     for view in views {

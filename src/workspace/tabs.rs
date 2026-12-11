@@ -35,7 +35,7 @@ pub(crate) fn new_tab(current: &TerminalView) {
         return;
     };
     let label = format!("Terminal {}", tabs.numberOfTabViewItems() + 1);
-    let panel = slot(current.mtm(), tabs.contentRect(), current.directory());
+    let panel = slot(current.mtm(), tabs.contentRect(), &current.live_directory());
     insert_tab(&tabs, &label, &panel);
     super::snapshot::save_soon();
 }
