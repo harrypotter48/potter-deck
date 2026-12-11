@@ -1,0 +1,165 @@
+//! Own the private Unix socket and encode local open requests.
+use std::env;
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::symlink;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use super::{OpenRequest, OpenTarget, PANE_ENV, SOCKET_ENV};
+
+const MAX_PATH_BYTES: usize = 16_384;
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+pub struct Control {
+    directory: tempfile::TempDir,
+    stopping: Arc<AtomicBool>,
+}
+
+impl Control {
+    pub fn new(
+        executable: &Path,
+        receive: impl Fn(OpenRequest) -> Result<(), String> + Send + 'static,
+    ) -> io::Result<Self> {
+        // A short, private directory also keeps the socket below Darwin's path limit.
+        let directory = tempfile::Builder::new()
+            .prefix("potterdeck-")
+            .tempdir_in("/tmp")?;
+        for name in ["alohamora", "term"] {
+            symlink(executable, directory.path().join(name))?;
+        }
+        let listener = UnixListener::bind(directory.path().join("control"))?;
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = stopping.clone();
+        std::thread::Builder::new()
+            .name("PotterDeck term open".into())
+            .spawn(move || {
+                for stream in listener.incoming() {
+                    if stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let Ok(mut stream) = stream else { continue };
+                    let _ = stream.set_read_timeout(Some(TIMEOUT));
+                    let _ = stream.set_write_timeout(Some(TIMEOUT));
+                    let result = read_request(&mut stream)
+                        .map_err(|error| error.to_string())
+                        .and_then(&receive);
+                    let reply = match result {
+                        Ok(()) => "OK".to_owned(),
+                        Err(error) => format!("ERROR {error}"),
+                    };
+                    let _ = stream.write_all(reply.as_bytes());
+                }
+            })?;
+        Ok(Self {
+            directory,
+            stopping,
+        })
+    }
+
+    pub fn shell_env(&self, pane: u64) -> io::Result<[(String, String); 3]> {
+        let path = env::var_os("PATH").unwrap_or_default();
+        let paths =
+            std::iter::once(self.directory.path().to_owned()).chain(env::split_paths(&path));
+        let path = env::join_paths(paths).map_err(io::Error::other)?;
+        Ok([
+            ("PATH".into(), path.to_string_lossy().into_owned()),
+            (
+                SOCKET_ENV.into(),
+                self.directory
+                    .path()
+                    .join("control")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            (PANE_ENV.into(), pane.to_string()),
+        ])
+    }
+
+    pub fn stop(&self) {
+        if !self.stopping.swap(true, Ordering::AcqRel) {
+            let _ = UnixStream::connect(self.directory.path().join("control"));
+            for name in ["control", "alohamora", "term"] {
+                let _ = std::fs::remove_file(self.directory.path().join(name));
+            }
+            let _ = std::fs::remove_dir(self.directory.path());
+        }
+    }
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub(super) fn send_open(socket: &Path, request: OpenRequest) -> Result<(), String> {
+    let mut stream = UnixStream::connect(socket)
+        .map_err(|error| format!("No se pudo conectar a PotterDeck: {error}"))?;
+    stream
+        .set_read_timeout(Some(TIMEOUT))
+        .map_err(|error| error.to_string())?;
+    let (path, line, tag) = match request.target {
+        OpenTarget::Folder(path) => (path, 0, 0),
+        OpenTarget::File { path, line } => (path, line.unwrap_or(0), 1),
+    };
+    let path = path.as_os_str().as_bytes();
+    if path.len() > MAX_PATH_BYTES {
+        return Err("La ruta es demasiado larga.".into());
+    }
+    let mut bytes = Vec::with_capacity(13 + path.len());
+    bytes.extend(request.pane.to_be_bytes());
+    bytes.extend(line.to_be_bytes());
+    bytes.push(tag);
+    bytes.extend(path);
+    stream
+        .write_all(&bytes)
+        .map_err(|error| error.to_string())?;
+    stream
+        .shutdown(Shutdown::Write)
+        .map_err(|error| error.to_string())?;
+    let mut reply = String::new();
+    stream
+        .take(MAX_PATH_BYTES as u64)
+        .read_to_string(&mut reply)
+        .map_err(|error| error.to_string())?;
+    if reply == "OK" {
+        Ok(())
+    } else {
+        Err(reply
+            .strip_prefix("ERROR ")
+            .filter(|text| !text.is_empty())
+            .unwrap_or("PotterDeck no respondió.")
+            .to_owned())
+    }
+}
+
+fn read_request(stream: &mut UnixStream) -> io::Result<OpenRequest> {
+    let mut header = [0; 13];
+    stream.read_exact(&mut header)?;
+    let pane = u64::from_be_bytes(header[..8].try_into().unwrap());
+    let line = u32::from_be_bytes(header[8..12].try_into().unwrap());
+    let mut path = Vec::new();
+    stream
+        .take((MAX_PATH_BYTES + 1) as u64)
+        .read_to_end(&mut path)?;
+    let path = PathBuf::from(OsString::from_vec(path));
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Solicitud term open inválida.");
+    if !path.is_absolute() || path.as_os_str().len() > MAX_PATH_BYTES {
+        return Err(invalid());
+    }
+    let target = match header[12] {
+        0 if line == 0 => OpenTarget::Folder(path),
+        1 => OpenTarget::File {
+            path,
+            line: (line != 0).then_some(line),
+        },
+        _ => return Err(invalid()),
+    };
+    Ok(OpenRequest { pane, target })
+}

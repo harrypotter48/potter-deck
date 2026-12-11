@@ -1,0 +1,17 @@
+# Roadmap de PotterDeck
+
+Las historias HU-1 a HU-3 forman el MVP. HU-1 es la primera entrega seleccionada por el usuario. Las entregas posteriores siguen el orden acordado de navegación por proyecto y gestión de archivos.
+
+| ID | Historia | Valor | Entrega | Tamaño | Depende de | Estado | Cambio |
+|---|---|---|---|---|---|---|---|
+| HU-1 | Trabajar con cuatro shells `zsh` independientes en `mbv2` | Mantener varios repos activos y copiar entre ellos | MVP | L | — | wip | [001-mbv2-splits](changes/001-mbv2-splits/spec.md) |
+| HU-2 | Abrir carpetas y archivos con `term open` y volver a los splits | Editar sin perder los procesos ni el layout | MVP | L | HU-1 | next | [002-term-open](changes/002-term-open/spec.md) |
+| HU-3 | Personalizar visualmente paneles y atajos | Adaptar la terminal y el modo IDE al flujo diario | MVP | M | HU-2 | wip | [003-config](changes/003-config/spec.md) |
+| HU-4 | Reabrir un espacio de trabajo con sus proyectos y layout | Recuperar el contexto al volver a PotterDeck | Proyectos | M | HU-2 | proposed | — |
+| HU-5 | Encontrar archivos y contenido con Potter Seeker | Navegar dentro de un repo o entre los repos de `mbv2` | Proyectos | M | HU-2 | proposed | — |
+| HU-6 | Gestionar archivos entre dos paneles con Potter Copier | Copiar, mover y renombrar sin salir de la terminal | Commander | L | HU-2 | proposed | — |
+
+## Referencias
+
+- [Alcance y aceptación del MVP](capabilities/mvp-mbv2.md)
+- [Línea base de Ghostty](baselines/ghostty-2026-12-10.md)

@@ -1,0 +1,455 @@
+// Live macOS window scenarios for 001-mbv2-splits.
+#[path = "support/editor.rs"]
+mod editor;
+#[path = "../src/ide.rs"]
+mod ide;
+#[path = "../src/terminal_view.rs"]
+mod terminal_view;
+#[path = "../src/workspace.rs"]
+mod workspace;
+
+use std::collections::HashSet;
+use std::fs;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::{Column, Point, Side};
+use alacritty_terminal::selection::SelectionType;
+use alacritty_terminal::term::point_to_viewport;
+use objc2::{MainThreadMarker, rc::autoreleasepool, sel};
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard,
+    NSPasteboardTypeString, NSSplitView,
+};
+use objc2_foundation::{NSDictionary, NSPoint, NSSize, NSString};
+
+fn main() {
+    if potterdeck::term::invoked_as_command() {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if let Err(error) = potterdeck::term::run_command(&args) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".zshrc"), "PROMPT='> '\n").unwrap();
+    let directories = std::array::from_fn(|index| {
+        let directory = root.path().join(index.to_string());
+        fs::create_dir(&directory).unwrap();
+        directory
+    });
+    // This dedicated harness sets its temporary shell configuration before creating any threads.
+    unsafe {
+        std::env::set_var("ZDOTDIR", root.path());
+        std::env::set_var("XDG_CONFIG_HOME", root.path().join("fresh-config"));
+        std::env::set_var("XDG_DATA_HOME", root.path().join("fresh-data"));
+        std::env::set_var("XDG_CACHE_HOME", root.path().join("fresh-cache"));
+        std::env::set_var("XDG_STATE_HOME", root.path().join("fresh-state"));
+    };
+
+    autoreleasepool(|_| {
+        let mtm = MainThreadMarker::new().unwrap();
+        let workspace = workspace::Workspace::new(mtm, &directories).unwrap();
+        workspace.app.finishLaunching();
+        workspace.show();
+        let tab = workspace.tabs.selectedTabViewItem().unwrap();
+        assert_eq!(tab.label().to_string(), "mbv2");
+        let root_view = tab.view(mtm).unwrap();
+        workspace.window.layoutIfNeeded();
+        let panes = workspace::terminal_views(&root_view);
+
+        // RF-2.H1: all four visible views have independent PTYs and form a 2 × 2 grid.
+        assert_eq!(panes.len(), 4);
+        let pids: HashSet<_> = panes
+            .iter()
+            .map(|pane| pane.session().unwrap().pid)
+            .collect();
+        assert_eq!(pids.len(), 4);
+        let frames: Vec<_> = panes
+            .iter()
+            .map(|pane| pane.convertRect_toView(pane.bounds(), None))
+            .collect();
+        assert!(
+            frames
+                .iter()
+                .all(|frame| frame.size.width > 100.0 && frame.size.height > 100.0),
+            "{frames:?}"
+        );
+        assert_eq!(frames[0].origin.y, frames[1].origin.y);
+        assert_eq!(frames[2].origin.y, frames[3].origin.y);
+        assert_ne!(frames[0].origin.y, frames[2].origin.y);
+        assert_ne!(frames[0].origin.x, frames[1].origin.x);
+        assert_eq!(frames[0].origin.x, frames[2].origin.x);
+
+        // RF-3.H1: AppKit dispatch resolves navigation through the active responder.
+        let (upper, lower) = if frames[0].origin.y > frames[2].origin.y {
+            (&panes[0], &panes[2])
+        } else {
+            (&panes[2], &panes[0])
+        };
+        if std::env::var_os("POTTERDECK_TEST_IDE").is_some() {
+            editor::verify(&workspace, &root_view, lower, &panes);
+        }
+        upper.focus();
+        assert!(has_focus(&workspace, upper));
+        let responder = workspace.window.firstResponder().unwrap();
+        assert!(unsafe {
+            workspace
+                .app
+                .sendAction_to_from(sel!(potterNextPanel:), Some(&responder), None)
+        });
+        assert!(!has_focus(&workspace, upper));
+
+        // RF-4.H1, RF-4.F1: use a real named macOS pasteboard without disturbing the user's clipboard.
+        const MARKER: &str = "PotterDeck: áéí · 🪄";
+        let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+        let string_type = unsafe { NSPasteboardTypeString };
+        pasteboard.setString_forType(&NSString::from_str("previous"), string_type);
+        assert!(!upper.copy_to(&pasteboard));
+        assert_eq!(
+            pasteboard.stringForType(string_type).unwrap().to_string(),
+            "previous"
+        );
+        upper.focus();
+        let source = upper.session().unwrap();
+        source.write(format!("stty -echo; printf '%s\\n' '{MARKER}'\r").into_bytes());
+        let marker = locate_marker(source, MARKER);
+        source.select(marker, Side::Left, Some(SelectionType::Simple));
+        let end = Point::new(
+            marker.line,
+            Column(marker.column.0 + MARKER.chars().count()),
+        );
+        source.select(end, Side::Left, None);
+        assert!(upper.copy_to(&pasteboard));
+        assert_eq!(
+            pasteboard.stringForType(string_type).unwrap().to_string(),
+            MARKER
+        );
+        lower.focus();
+        assert!(has_focus(&workspace, lower));
+        let destination = lower.session().unwrap();
+        destination.write(
+            b"print ready > ready; read -r captured; print -r -- \"$captured\" > result\r".to_vec(),
+        );
+        wait_for(|| destination.directory.join("ready").exists().then_some(()));
+        assert!(lower.paste_from(&pasteboard));
+        destination.write(b"\r".to_vec());
+        let captured = wait_for(|| {
+            fs::read_to_string(destination.directory.join("result"))
+                .ok()
+                .filter(|s| s.ends_with('\n'))
+        });
+        assert_eq!(captured.trim_end(), MARKER);
+        assert!(!source.directory.join("result").exists());
+        pasteboard.clearContents();
+
+        // RF-2.E1, RF-2.F1: changing a divider reaches the PTY and preserves all four PIDs.
+        let split_root = root_view
+            .subviews()
+            .firstObject()
+            .unwrap()
+            .downcast::<NSSplitView>()
+            .unwrap();
+        let first_row = split_root
+            .arrangedSubviews()
+            .objectAtIndex(0)
+            .subviews()
+            .firstObject()
+            .unwrap()
+            .downcast::<NSSplitView>()
+            .unwrap();
+        let first = panes[0].session().unwrap();
+        first.write(b"stty size > before\r".to_vec());
+        let read_size = |name| {
+            let contents = fs::read_to_string(first.directory.join(name)).ok()?;
+            contents.ends_with('\n').then_some(contents)
+        };
+        let before = wait_for(|| read_size("before"));
+        drag_divider(&workspace, &first_row, 300.0);
+        first.write(b"stty size > divider\r".to_vec());
+        assert_ne!(before, wait_for(|| read_size("divider")));
+        drag_divider(&workspace, &first_row, 1.0);
+        assert!(
+            first_row
+                .arrangedSubviews()
+                .objectAtIndex(0)
+                .frame()
+                .size
+                .width
+                >= 70.0
+        );
+        workspace.window.setContentSize(NSSize::new(950.0, 610.0));
+        workspace.window.layoutIfNeeded();
+        first.write(b"stty size > after\r".to_vec());
+        let after = wait_for(|| read_size("after"));
+        assert_ne!(before, after);
+        assert_eq!(
+            panes
+                .iter()
+                .map(|pane| pane.session().unwrap().pid)
+                .collect::<HashSet<_>>(),
+            pids
+        );
+
+        drag_divider(&workspace, &first_row, first_row.bounds().size.width / 2.0);
+        root_view.displayIfNeeded();
+        if let Some(path) = std::env::var_os("POTTERDECK_TEST_PNG") {
+            let bounds = root_view.bounds();
+            let bitmap = root_view
+                .bitmapImageRepForCachingDisplayInRect(bounds)
+                .unwrap();
+            root_view.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
+            let png = unsafe {
+                bitmap.representationUsingType_properties(
+                    NSBitmapImageFileType::PNG,
+                    &NSDictionary::new(),
+                )
+            }
+            .unwrap();
+            assert!(png.writeToFile_atomically(&NSString::from_str(&path.to_string_lossy()), true));
+        }
+
+        let target: &objc2::runtime::AnyObject = lower;
+        assert!(unsafe {
+            workspace
+                .app
+                .sendAction_to_from(sel!(potterSplitDown:), Some(target), None)
+        });
+        let panels = workspace::terminal_views(&root_view);
+        assert_eq!(panels.len(), 5);
+        assert!(pids.iter().all(|pid| {
+            panels
+                .iter()
+                .any(|panel| panel.session().unwrap().pid == *pid)
+        }));
+        let added = panels
+            .iter()
+            .find(|pane| !pids.contains(&pane.session().unwrap().pid))
+            .unwrap();
+        assert_exclusive_focus(&workspace, &panels, added);
+        click_panel(&workspace, upper);
+        assert_exclusive_focus(&workspace, &panels, upper);
+        let responder = workspace.window.firstResponder().unwrap();
+        assert!(unsafe {
+            workspace
+                .app
+                .sendAction_to_from(sel!(potterNextPanel:), Some(&responder), None)
+        });
+        let index = panels
+            .iter()
+            .position(|pane| std::ptr::eq(&**pane, &**upper))
+            .unwrap();
+        assert_exclusive_focus(&workspace, &panels, &panels[(index + 1) % panels.len()]);
+        let added_pid = added.session().unwrap().pid;
+        let target: &objc2::runtime::AnyObject = added;
+        assert!(unsafe {
+            workspace
+                .app
+                .sendAction_to_from(sel!(potterClosePanel:), Some(target), None)
+        });
+        let after_close = workspace::terminal_views(&root_view);
+        assert_eq!(
+            after_close
+                .iter()
+                .map(|pane| pane.session().unwrap().pid)
+                .collect::<HashSet<_>>(),
+            pids
+        );
+        assert!(has_focus(&workspace, lower));
+        wait_for(|| {
+            let running = std::process::Command::new("/bin/kill")
+                .args(["-0", &added_pid.to_string()])
+                .output()
+                .unwrap()
+                .status
+                .success();
+            (!running).then_some(())
+        });
+
+        let responder = workspace.window.firstResponder().unwrap();
+        assert!(unsafe {
+            workspace
+                .app
+                .sendAction_to_from(sel!(potterNewTab:), Some(&responder), None)
+        });
+        assert_eq!(workspace.tabs.numberOfTabViewItems(), 2);
+        let responder = workspace.window.firstResponder().unwrap();
+        assert!(unsafe {
+            workspace
+                .app
+                .sendAction_to_from(sel!(potterClosePanel:), Some(&responder), None)
+        });
+        assert_eq!(workspace.tabs.numberOfTabViewItems(), 1);
+        assert_eq!(
+            workspace
+                .tabs
+                .selectedTabViewItem()
+                .unwrap()
+                .label()
+                .to_string(),
+            "mbv2"
+        );
+        let target: &objc2::runtime::AnyObject = &panes[0];
+        assert!(unsafe {
+            workspace
+                .app
+                .sendAction_to_from(sel!(potterClosePanel:), Some(target), None)
+        });
+        assert_eq!(workspace::terminal_views(&root_view).len(), 3);
+        assert!(
+            panes[1].bounds().size.width
+                > workspace.window.contentView().unwrap().bounds().size.width / 2.0
+        );
+        assert!(has_focus(&workspace, &panes[1]));
+        workspace::tabs::set_tab_name(&tab, "  mbv2 · desarrollo  ");
+        workspace::tabs::set_tab_name(&tab, "   ");
+        assert_eq!(
+            workspace
+                .tabs
+                .selectedTabViewItem()
+                .unwrap()
+                .label()
+                .to_string(),
+            "mbv2 · desarrollo"
+        );
+        // 003-config RF-2.H1: a live reload restyles panes without touching their shells.
+        let live = &panes[1];
+        let session = live.session().unwrap();
+        let (pid, columns_before) = (session.pid, session.terminal.lock().columns());
+        let (reloaded, warnings) = potterdeck::config::parse(
+            "[font]\nsize = 20\n[border]\ncolor = \"#ff0000\"\n[terminal]\nscrollback = 50\n[keys]\nnew_tab = \"cmd+opt+j\"\n",
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        potterdeck::config::set(reloaded);
+        workspace::build_menus(&workspace.app, mtm);
+        terminal_view::reload_all();
+        assert_eq!(live.session().unwrap().pid, pid);
+        assert!(live.session().unwrap().alive());
+        assert!(live.session().unwrap().terminal.lock().columns() < columns_before);
+        let bounds = live.bounds();
+        let image = live.bitmapImageRepForCachingDisplayInRect(bounds).unwrap();
+        live.cacheDisplayInRect_toBitmapImageRep(bounds, &image);
+        let edge = image.colorAtX_y(1, image.pixelsHigh() / 2).unwrap();
+        assert!(
+            edge.redComponent() > 0.8 && edge.blueComponent() < 0.3,
+            "edge rgb {} {} {} focus {}",
+            edge.redComponent(),
+            edge.greenComponent(),
+            edge.blueComponent(),
+            has_focus(&workspace, live)
+        );
+        let item = workspace
+            .app
+            .mainMenu()
+            .unwrap()
+            .itemWithTitle(&NSString::from_str("Paneles"))
+            .and_then(|menu| menu.submenu())
+            .and_then(|menu| menu.itemWithTitle(&NSString::from_str("Nueva pestaña")))
+            .unwrap();
+        assert_eq!(item.keyEquivalent().to_string(), "j");
+        assert!(item.keyEquivalentModifierMask().contains(NSEventModifierFlags::Option));
+        potterdeck::config::set(potterdeck::config::Config::default());
+        terminal_view::reload_all();
+        workspace.window.orderOut(None);
+        println!(
+            "AppKit: cuatro splits, portapapeles, redimensionado, cierre de paneles y renombrado verificados."
+        );
+    });
+}
+
+fn click_panel(workspace: &workspace::Workspace, pane: &terminal_view::TerminalView) {
+    let origin = pane.convertPoint_toView(NSPoint::new(20.0, 20.0), None);
+    let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        NSEventType::LeftMouseDown, origin, NSEventModifierFlags::empty(), 0.0,
+        workspace.window.windowNumber(), None, 0, 1, 1.0,
+    ).unwrap();
+    pane.mouseDown(&event);
+}
+
+fn assert_exclusive_focus(
+    workspace: &workspace::Workspace,
+    panels: &[objc2::rc::Retained<terminal_view::TerminalView>],
+    expected: &terminal_view::TerminalView,
+) {
+    assert!(has_focus(workspace, expected));
+    for pane in panels {
+        let highlighted = std::ptr::eq(&**pane, expected);
+        assert_eq!(
+            pane.session().unwrap().terminal.lock().is_focused,
+            highlighted
+        );
+        let bounds = pane.bounds();
+        let image = pane.bitmapImageRepForCachingDisplayInRect(bounds).unwrap();
+        pane.cacheDisplayInRect_toBitmapImageRep(bounds, &image);
+        let edge = image.colorAtX_y(1, image.pixelsHigh() / 2).unwrap();
+        assert_eq!(
+            edge.blueComponent() > 0.5,
+            highlighted,
+            "panel {}",
+            pane.session().unwrap().pid
+        );
+    }
+}
+
+fn drag_divider(workspace: &workspace::Workspace, row: &NSSplitView, to_x: f64) {
+    let first = row.arrangedSubviews().objectAtIndex(0).frame();
+    let x = first.origin.x + first.size.width + row.dividerThickness() / 2.0;
+    let y = row.bounds().size.height / 2.0;
+    let event = |kind, x| {
+        let point = row.convertPoint_toView(NSPoint::new(x, y), None);
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind, point, NSEventModifierFlags::empty(), 0.0, workspace.window.windowNumber(),
+            None, 0, 1, 1.0,
+        ).unwrap()
+    };
+    workspace
+        .app
+        .postEvent_atStart(&event(NSEventType::LeftMouseUp, to_x), true);
+    workspace
+        .app
+        .postEvent_atStart(&event(NSEventType::LeftMouseDragged, to_x), true);
+    row.mouseDown(&event(NSEventType::LeftMouseDown, x));
+}
+
+fn has_focus(workspace: &workspace::Workspace, pane: &terminal_view::TerminalView) -> bool {
+    workspace.window.firstResponder().is_some_and(|responder| {
+        let expected: &objc2_app_kit::NSResponder = pane;
+        std::ptr::eq(&*responder, expected)
+    })
+}
+
+fn wait_for<T>(mut poll: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Some(result) = poll() {
+            return result;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for PTY");
+        thread::sleep(Duration::from_millis(15));
+    }
+}
+
+fn locate_marker(session: &potterdeck::session::Session, marker: &str) -> Point<usize> {
+    wait_for(|| {
+        let term = session.terminal.lock();
+        let content = term.renderable_content();
+        let offset = content.display_offset;
+        let mut last_line = None;
+        let mut line = String::new();
+        let mut first_point = None;
+        for entry in content.display_iter {
+            if last_line != Some(entry.point.line) {
+                last_line = Some(entry.point.line);
+                first_point = point_to_viewport(offset, entry.point);
+                line.clear();
+            }
+            line.push(entry.cell.c);
+            if line == marker {
+                return first_point;
+            }
+        }
+        None
+    })
+}
