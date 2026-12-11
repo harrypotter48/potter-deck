@@ -1,6 +1,6 @@
 # Spec 007 · Transparencia y desenfoque de la ventana
 
-> Estado: aprobada por el usuario; en construcción · Tier: story · DoD: normal · Repo: PotterDeck
+> Estado: archivada · aceptada por el usuario tras probarla · Tier: story · DoD: normal · Repo: PotterDeck
 > Origen: HU-9. El usuario quiere más transparencia y, después, temas (HU-10, propuesta aparte).
 
 ## Alcance

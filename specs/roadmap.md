@@ -12,7 +12,7 @@ Las historias HU-1 a HU-3 forman el MVP. HU-1 es la primera entrega seleccionada
 | HU-6 | Gestionar archivos entre dos paneles con Potter Copier | Copiar, mover y renombrar sin salir de la terminal | Commander | L | HU-2 | proposed | — |
 | HU-7 | Controlar PotterDeck desde el shell con hechizos (`geminio`, `evanesco`, `portus`, `accio`, `pensieve`) | Dividir, moverse y guardar espacios sin ratón | Proyectos | M | HU-4 | done | [005-control](archive/005-control/spec.md) |
 | HU-8 | Ir a pestañas con `⌘1..9` y abrir acciones desde una paleta de comandos | Moverse y actuar sin recordar cada atajo ni hechizo | Proyectos | M | HU-7 | done | [006-palette](archive/006-palette/spec.md) |
-| HU-9 | Ajustar transparencia y desenfoque de la ventana | Que la terminal se integre con el escritorio sin perder legibilidad | Proyectos | S | HU-3 | wip | [007-transparency](changes/007-transparency/spec.md) |
+| HU-9 | Ajustar transparencia y desenfoque de la ventana | Que la terminal se integre con el escritorio sin perder legibilidad | Proyectos | S | HU-3 | done | [007-transparency](archive/007-transparency/spec.md) |
 | HU-10 | Elegir temas con nombre (Gryffindor, Slytherin, Ravenclaw, Hufflepuff, Azkaban, Patronus) desde la configuración y la paleta | Cambiar el aspecto completo en un paso | Proyectos | M | HU-9 | proposed | — |
 
 ## Referencias
