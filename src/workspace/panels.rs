@@ -34,6 +34,7 @@ pub(crate) fn split(current: &TerminalView, vertical: bool) {
     if let Some(new_panel) = terminal_views(&new_slot).first() {
         new_panel.focus();
     }
+    super::snapshot::save_soon();
 }
 
 pub(crate) fn cycle_focus(current: &TerminalView, forward: bool) {
@@ -116,6 +117,7 @@ pub(crate) fn close_panel(current: &TerminalView) {
     if let Some(session) = current.session() {
         session.close();
     }
+    super::snapshot::save_soon();
 }
 
 pub(crate) fn terminal_views(view: &NSView) -> Vec<Retained<TerminalView>> {

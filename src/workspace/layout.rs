@@ -35,7 +35,7 @@ pub(super) fn divider_margin(view: &NSSplitView) -> f64 {
     72.0_f64.min((split_extent(view) - view.dividerThickness()).max(0.0) / 2.0)
 }
 
-pub(super) fn split_extent(view: &NSSplitView) -> f64 {
+pub(crate) fn split_extent(view: &NSSplitView) -> f64 {
     let size = view.bounds().size;
     if view.isVertical() {
         size.width

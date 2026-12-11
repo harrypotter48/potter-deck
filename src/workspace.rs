@@ -1,17 +1,18 @@
 #![allow(non_snake_case)] // Delegate method names match the generated AppKit traits.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use objc2::rc::{Retained, Weak};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
-    NSSplitView, NSSplitViewDelegate, NSTabView, NSTabViewDelegate, NSTabViewItem, NSWindow,
-    NSWindowStyleMask,
+    NSSplitView, NSSplitViewDelegate, NSTabView, NSTabViewDelegate, NSTabViewItem, NSView,
+    NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSSize, NSString};
+use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSRect, NSSize, NSString};
+use potterdeck::layout::Saved;
 use potterdeck::term::Control;
 
 use crate::terminal_view::{TerminalView, rect};
@@ -24,6 +25,8 @@ mod layout;
 mod menus;
 #[path = "workspace/panels.rs"]
 mod panels;
+#[path = "workspace/snapshot.rs"]
+pub(crate) mod snapshot;
 #[path = "workspace/tabs.rs"]
 pub(crate) mod tabs;
 pub(crate) use control::shell_env;
@@ -50,6 +53,7 @@ define_class!(
 
         #[unsafe(method(applicationWillTerminate:))]
         fn applicationWillTerminate(&self, _notification: &NSNotification) {
+            snapshot::save_on_exit();
             control::stop();
         }
     }
@@ -101,7 +105,12 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
-    pub(crate) fn new(mtm: MainThreadMarker, directories: &[PathBuf; 4]) -> io::Result<Self> {
+    /// `restore` rebuilds a saved layout; otherwise `directories` decide the first tab.
+    pub(crate) fn new(
+        mtm: MainThreadMarker,
+        directories: &[PathBuf],
+        restore: Option<&Saved>,
+    ) -> io::Result<Self> {
         let control = control::attach()?;
         let app = NSApplication::sharedApplication(mtm);
         app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -136,22 +145,18 @@ impl Workspace {
         TABS.with(|state| *state.borrow_mut() = Some(Weak::new(&*tabs)));
 
         let area = tabs.contentRect();
-        let root = divider(mtm, area, false);
-        let row_frame = half_frame(area, false);
-        let top_row = divider(mtm, row_frame, true);
-        let bottom_row = divider(mtm, row_frame, true);
-        for (row, pair) in [&top_row, &bottom_row]
-            .into_iter()
-            .zip(directories.chunks_exact(2))
-        {
-            for directory in pair {
-                row.addArrangedSubview(&slot(mtm, half_frame(row_frame, true), directory));
+        if let Some(saved) = restore {
+            for tab in &saved.tabs {
+                let view = snapshot::build(mtm, area, &tab.root);
+                insert_tab(&tabs, &tab.label, &container(mtm, area, &view));
             }
-            equalize(row);
-            root.addArrangedSubview(&container(mtm, row_frame, row));
+            if let Ok(index) = isize::try_from(saved.selected) {
+                tabs.selectTabViewItemAtIndex(index);
+            }
+        } else {
+            let label = if directories.len() == 4 { "mbv2" } else { "Terminal" };
+            insert_tab(&tabs, label, &container(mtm, area, &grid(mtm, area, directories)));
         }
-        equalize(&root);
-        insert_tab(&tabs, "mbv2", &container(mtm, area, &root));
         Ok(Self {
             app,
             window,
@@ -170,6 +175,34 @@ impl Workspace {
             && let Some(first) = terminal_views(&view).first()
         {
             first.focus();
+        }
+    }
+}
+
+/// One directory gives one panel; two give a row; three or four give a 2 × 2 grid.
+fn grid(mtm: MainThreadMarker, area: NSRect, directories: &[PathBuf]) -> Retained<NSView> {
+    let columns = |frame: NSRect, pair: &[PathBuf]| {
+        let row = divider(mtm, frame, true);
+        for directory in pair {
+            row.addArrangedSubview(&slot(mtm, half_frame(frame, true), directory));
+        }
+        equalize(&row);
+        row
+    };
+    match directories {
+        [] | [_] => slot(mtm, area, directories.first().map_or(Path::new("/"), PathBuf::as_path)),
+        [_, _] => columns(area, directories).into_super(),
+        _ => {
+            let root = divider(mtm, area, false);
+            let row_frame = half_frame(area, false);
+            root.addArrangedSubview(&container(mtm, row_frame, &columns(row_frame, &directories[..2])));
+            let bottom = match &directories[2..] {
+                [only] => slot(mtm, row_frame, only),
+                pair => columns(row_frame, pair).into_super(),
+            };
+            root.addArrangedSubview(&container(mtm, row_frame, &bottom));
+            equalize(&root);
+            root.into_super()
         }
     }
 }

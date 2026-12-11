@@ -37,6 +37,7 @@ pub(crate) fn new_tab(current: &TerminalView) {
     let label = format!("Terminal {}", tabs.numberOfTabViewItems() + 1);
     let panel = slot(current.mtm(), tabs.contentRect(), current.directory());
     insert_tab(&tabs, &label, &panel);
+    super::snapshot::save_soon();
 }
 
 pub(crate) fn rename_selected_tab(current: &TerminalView) {
@@ -65,6 +66,7 @@ pub(crate) fn set_tab_name(tab: &NSTabViewItem, name: &str) {
     let name = name.trim();
     if !name.is_empty() {
         tab.setLabel(&NSString::from_str(name));
+        super::snapshot::save_soon();
     }
 }
 

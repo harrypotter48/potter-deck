@@ -17,6 +17,7 @@ Hoy fuente, colores, borde, atajos, historial y shell están fijos en el código
 | `[colors]` | `foreground`, `background`, `cursor`, `selection`, `ansi` (16 colores `#rrggbb`) |
 | `[border]` | `color`, `width` |
 | `[terminal]` | `scrollback`, `shell` (ruta absoluta; se inicia con `-il`) |
+| `[session]` | `restore` (true por defecto; ver spec 004) |
 | `[keys]` | `new_tab`, `rename_tab`, `close_panel`, `return_from_ide`, `split_right`, `split_down`, `next_panel`, `previous_panel`, con valores como `"cmd+shift+d"` |
 
 ## Requisitos funcionales
@@ -24,7 +25,7 @@ Hoy fuente, colores, borde, atajos, historial y shell están fijos en el código
 - RF-1: CUANDO PotterDeck arranca, EL SISTEMA lee `config.toml` y aplica sus valores. Sin archivo usa los valores actuales por defecto.
 - RF-2: CUANDO el archivo cambia, EL SISTEMA aplica fuente, colores, borde, historial y atajos en todas las sesiones abiertas sin reiniciar procesos. `shell` solo afecta a sesiones nuevas.
 - RF-3: SI un valor es inválido, una clave es desconocida o dos atajos chocan entre sí o con `⌘C`, `⌘V` y `⌘Q`, ENTONCES EL SISTEMA conserva el valor por defecto de esa clave, aplica el resto y muestra el primer aviso en el subtítulo de la ventana.
-- RF-4: `term config` abre `config.toml` en el modo IDE, creándolo con los valores por defecto si no existe. `term config path`, `term config check` y `term config default` imprimen la ruta, validan el archivo y muestran la plantilla.
+- RF-4: `term config` abre `config.toml` en el modo IDE, creándolo con los valores por defecto si no existe. `term config path`, `term config check` y `term config default` imprimen la ruta, validan el archivo y muestran la plantilla. Los hechizos son los nombres principales: `reparo` equivale a `term config`, `revelio` a `term config check` y `hechizos` (o `term help`) lista el grimorio con `alohamora`.
 
 ## Invariantes
 

@@ -20,24 +20,35 @@ fn main() -> ExitCode {
         };
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Uso: potterdeck [directorio1 directorio2 directorio3 directorio4]");
-        println!("Configuración: term config (desde un panel de PotterDeck)");
+        println!("Uso: potterdeck [directorio …]  (sin argumentos, recupera tus pestañas y splits o abre un panel; 2 a 4 directorios forman la rejilla)");
+        println!("Dentro de un panel: hechizos (muestra alohamora, reparo y revelio)");
         return ExitCode::SUCCESS;
     }
     if args.len() > 4 {
         eprintln!("PotterDeck espera hasta cuatro directorios.");
         return ExitCode::FAILURE;
     }
-    let fallback = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-    let directories = std::array::from_fn(|index| {
-        args.get(index)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| fallback.clone())
-    });
+    // Un lanzador (Spotlight, Raycast) abre la app en «/»; en ese caso, empezar en casa.
+    let fallback = std::env::current_dir()
+        .ok()
+        .filter(|dir| dir != std::path::Path::new("/"))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("/"));
+    // Sin argumentos, un solo panel; con 2 a 4 directorios, el layout crece en rejilla.
+    let directories: Vec<PathBuf> = if args.is_empty() {
+        vec![fallback]
+    } else {
+        args.iter().map(PathBuf::from).collect()
+    };
     let warnings = reload::load_initial();
+    // Sin argumentos y con `[session] restore`, vuelve el layout de la última vez.
+    let restore = (args.is_empty() && potterdeck::config::current().restore_layout)
+        .then(potterdeck::layout::load)
+        .flatten()
+        .filter(potterdeck::layout::Saved::is_worth_restoring);
     autoreleasepool(|_| {
         let mtm = MainThreadMarker::new().expect("AppKit requiere el hilo principal");
-        let workspace = match workspace::Workspace::new(mtm, &directories) {
+        let workspace = match workspace::Workspace::new(mtm, &directories, restore.as_ref()) {
             Ok(workspace) => workspace,
             Err(error) => {
                 eprintln!("PotterDeck: {error}");

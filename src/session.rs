@@ -15,8 +15,10 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::tty;
 
+mod cwd;
 mod palette;
 
+pub use cwd::process_directory;
 pub use palette::palette_color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +199,11 @@ impl Session {
         if report {
             self.write(if focused { b"\x1b[I" } else { b"\x1b[O" }.to_vec());
         }
+    }
+
+    /// Where the shell is now (follows `cd`); the starting directory if it cannot be read.
+    pub fn current_directory(&self) -> PathBuf {
+        process_directory(self.pid).unwrap_or_else(|| self.directory.clone())
     }
 
     /// Applies a new history length to a running session.

@@ -30,7 +30,7 @@ impl Control {
         let directory = tempfile::Builder::new()
             .prefix("potterdeck-")
             .tempdir_in("/tmp")?;
-        for name in ["alohamora", "term"] {
+        for name in super::COMMANDS {
             symlink(executable, directory.path().join(name))?;
         }
         let listener = UnixListener::bind(directory.path().join("control"))?;
@@ -84,7 +84,7 @@ impl Control {
     pub fn stop(&self) {
         if !self.stopping.swap(true, Ordering::AcqRel) {
             let _ = UnixStream::connect(self.directory.path().join("control"));
-            for name in ["control", "alohamora", "term"] {
+            for name in std::iter::once("control").chain(super::COMMANDS) {
                 let _ = std::fs::remove_file(self.directory.path().join(name));
             }
             let _ = std::fs::remove_dir(self.directory.path());

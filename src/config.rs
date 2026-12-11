@@ -178,6 +178,8 @@ pub struct Config {
     pub border_width: f64,
     pub scrollback: usize,
     pub shell: Option<String>,
+    /// Save tabs and splits on exit and rebuild them on the next launch.
+    pub restore_layout: bool,
     shortcuts: [Shortcut; 8],
 }
 
@@ -195,6 +197,7 @@ impl Default for Config {
             border_width: 2.0,
             scrollback: 2_000,
             shell: None,
+            restore_layout: true,
             shortcuts: Action::ALL.map(Action::default_shortcut),
         }
     }
@@ -285,6 +288,12 @@ fn apply(
             let path = text(value)?;
             check_shell(&path)?;
             config.shell = Some(path);
+        }
+        ("session", "restore") => {
+            let Value::Flag(flag) = value else {
+                return Err("restore debe ser true o false".into());
+            };
+            config.restore_layout = *flag;
         }
         ("keys", name) => {
             let action = Action::ALL
@@ -389,6 +398,9 @@ width = 2
 [terminal]
 scrollback = 2000
 # shell = "/bin/zsh"   # solo afecta a paneles nuevos; se inicia con -il
+
+[session]
+restore = true   # guarda pestañas y splits al salir y los recupera al abrir sin argumentos
 
 # Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V y ⌘Q están reservados.
 [keys]

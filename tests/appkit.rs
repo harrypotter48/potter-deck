@@ -24,6 +24,26 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSDictionary, NSPoint, NSSize, NSString};
 
+/// Same orientation, ratios within 1 %, same directories; collects the directories seen.
+fn same_shape(
+    left: &potterdeck::layout::Node,
+    right: &potterdeck::layout::Node,
+    found: &mut Vec<std::path::PathBuf>,
+) -> bool {
+    use potterdeck::layout::Node;
+    match (left, right) {
+        (Node::Pane(a), Node::Pane(b)) => {
+            found.push(a.clone());
+            a == b
+        }
+        (
+            Node::Split { vertical: va, ratio: ra, first: fa, second: sa },
+            Node::Split { vertical: vb, ratio: rb, first: fb, second: sb },
+        ) => va == vb && ra.abs_diff(*rb) <= 10 && same_shape(fa, fb, found) && same_shape(sa, sb, found),
+        _ => false,
+    }
+}
+
 fn main() {
     if potterdeck::term::invoked_as_command() {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -35,7 +55,7 @@ fn main() {
     }
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join(".zshrc"), "PROMPT='> '\n").unwrap();
-    let directories = std::array::from_fn(|index| {
+    let directories: [std::path::PathBuf; 4] = std::array::from_fn(|index| {
         let directory = root.path().join(index.to_string());
         fs::create_dir(&directory).unwrap();
         directory
@@ -51,7 +71,7 @@ fn main() {
 
     autoreleasepool(|_| {
         let mtm = MainThreadMarker::new().unwrap();
-        let workspace = workspace::Workspace::new(mtm, &directories).unwrap();
+        let workspace = workspace::Workspace::new(mtm, &directories[..], None).unwrap();
         workspace.app.finishLaunching();
         workspace.show();
         let tab = workspace.tabs.selectedTabViewItem().unwrap();
@@ -67,6 +87,26 @@ fn main() {
             .map(|pane| pane.session().unwrap().pid)
             .collect();
         assert_eq!(pids.len(), 4);
+
+        // 004-restore RF-1/RF-2: the live 2 × 2 grid is captured and rebuilt with the same shape.
+        let saved = workspace::snapshot::capture().unwrap();
+        assert_eq!(saved.tabs.len(), 1);
+        assert_eq!(saved.tabs[0].label, "mbv2");
+        let rebuilt = workspace::snapshot::build(mtm, workspace.tabs.contentRect(), &saved.tabs[0].root);
+        let again = workspace::snapshot::node(&rebuilt).unwrap();
+        let mut found = Vec::new();
+        assert!(same_shape(&saved.tabs[0].root, &again, &mut found));
+        let expected: HashSet<_> = directories.iter().map(|d| d.canonicalize().unwrap()).collect();
+        let found: HashSet<_> = found.into_iter().map(|d| d.canonicalize().unwrap()).collect();
+        assert_eq!(found, expected, "layout directories");
+        assert!(matches!(&saved.tabs[0].root, potterdeck::layout::Node::Split { vertical: false, .. }));
+        // RF-1: leaving writes layout.txt (a lone plain tab would delete it instead).
+        let layout_file = root.path().join("layout.txt");
+        unsafe { std::env::set_var("POTTERDECK_LAYOUT", &layout_file) };
+        workspace::snapshot::save_on_exit();
+        let written = potterdeck::layout::Saved::parse(&fs::read_to_string(&layout_file).unwrap()).unwrap();
+        assert_eq!(written, saved);
+        unsafe { std::env::remove_var("POTTERDECK_LAYOUT") };
         let frames: Vec<_> = panes
             .iter()
             .map(|pane| pane.convertRect_toView(pane.bounds(), None))
