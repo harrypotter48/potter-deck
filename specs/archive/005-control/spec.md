@@ -1,6 +1,6 @@
 # Spec 005 · Controlar PotterDeck desde el shell (hechizos)
 
-> Estado: aprobada; parte 1 entregada; pensieve ajustado por el usuario (espacio = una pestaña, cerrar por nombre) · Tier: story · DoD: normal · Repo: PotterDeck
+> Estado: archivada · Tier: story · DoD: normal · Repo: PotterDeck
 > Origen: HU-7. Meta del usuario: hacer casi todo desde la terminal y el teclado, con hechizos de Harry Potter y su variante `term`.
 
 ## Comandos
