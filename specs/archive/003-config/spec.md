@@ -1,6 +1,6 @@
 # Spec 003 · Configuración por archivo (`config.toml`)
 
-> Estado: alcance aprobado por el usuario · Tier: story · DoD: normal · Repo dueño y afectado: PotterDeck
+> Estado: archivada · Tier: story · DoD: normal · Repo dueño y afectado: PotterDeck
 > Origen: HU-3. Decisión del usuario: configuración por archivo y comando `term config`, teclado primero. La ventana de Preferencias queda fuera.
 
 ## Contexto

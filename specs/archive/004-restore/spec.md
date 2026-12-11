@@ -1,6 +1,6 @@
 # Spec 004 · Restaurar pestañas y splits al reabrir
 
-> Estado: alcance fijado por el usuario · Tier: story · DoD: normal · Repo: PotterDeck
+> Estado: archivada · Tier: story · DoD: normal · Repo: PotterDeck
 > Origen: HU-4. Decisión del usuario: arrancar normal (un panel); cuando haya varias pestañas y splits, guardarlos solos y recuperarlos al volver. Sin espacios con nombre por ahora.
 
 ## Comportamiento

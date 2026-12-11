@@ -1,6 +1,6 @@
 # Spec 001 · Cuatro shells independientes en `mbv2`
 
-> Estado: alcance aprobado · Tier: story · DoD: normal · Repo dueño y afectado: PotterDeck
+> Estado: archivada · Tier: story · DoD: normal · Repo dueño y afectado: PotterDeck
 > Origen: HU-1. El usuario seleccionó los cuatro shells `zsh` con portapapeles compartido como primera entrega.
 
 ## Contexto y objetivo

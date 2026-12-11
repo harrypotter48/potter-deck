@@ -1,6 +1,6 @@
 # Spec 002 · `term open` y modo IDE
 
-> Estado: alcance y enfoque aprobados · Tier: story · DoD: normal · Repo dueño y afectado: PotterDeck
+> Estado: archivada · Tier: story · DoD: normal · Repo dueño y afectado: PotterDeck
 > Origen: HU-2. Abrir una carpeta o archivo desde un split de `mbv2` y regresar a los cuatro shells vivos.
 
 Ambos comandos comparten el recorrido. La forma directa es `alohamora destino` y la forma muggle es `term open destino`.

@@ -4,10 +4,10 @@ Las historias HU-1 a HU-3 forman el MVP. HU-1 es la primera entrega seleccionada
 
 | ID | Historia | Valor | Entrega | Tamaño | Depende de | Estado | Cambio |
 |---|---|---|---|---|---|---|---|
-| HU-1 | Trabajar con cuatro shells `zsh` independientes en `mbv2` | Mantener varios repos activos y copiar entre ellos | MVP | L | — | wip | [001-mbv2-splits](changes/001-mbv2-splits/spec.md) |
-| HU-2 | Abrir carpetas y archivos con `term open` y volver a los splits | Editar sin perder los procesos ni el layout | MVP | L | HU-1 | next | [002-term-open](changes/002-term-open/spec.md) |
-| HU-3 | Personalizar visualmente paneles y atajos | Adaptar la terminal y el modo IDE al flujo diario | MVP | M | HU-2 | wip | [003-config](changes/003-config/spec.md) |
-| HU-4 | Reabrir un espacio de trabajo con sus proyectos y layout | Recuperar el contexto al volver a PotterDeck | Proyectos | M | HU-2 | wip | [004-restore](changes/004-restore/spec.md) |
+| HU-1 | Trabajar con cuatro shells `zsh` independientes en `mbv2` | Mantener varios repos activos y copiar entre ellos | MVP | L | — | done | [001-mbv2-splits](archive/001-mbv2-splits/spec.md) |
+| HU-2 | Abrir carpetas y archivos con `term open` y volver a los splits | Editar sin perder los procesos ni el layout | MVP | L | HU-1 | done | [002-term-open](archive/002-term-open/spec.md) |
+| HU-3 | Personalizar visualmente paneles y atajos | Adaptar la terminal y el modo IDE al flujo diario | MVP | M | HU-2 | done | [003-config](archive/003-config/spec.md) |
+| HU-4 | Reabrir un espacio de trabajo con sus proyectos y layout | Recuperar el contexto al volver a PotterDeck | Proyectos | M | HU-2 | done | [004-restore](archive/004-restore/spec.md) |
 | HU-5 | Encontrar archivos y contenido con Potter Seeker | Navegar dentro de un repo o entre los repos de `mbv2` | Proyectos | M | HU-2 | proposed | — |
 | HU-6 | Gestionar archivos entre dos paneles con Potter Copier | Copiar, mover y renombrar sin salir de la terminal | Commander | L | HU-2 | proposed | — |
 | HU-7 | Controlar PotterDeck desde el shell con hechizos (`geminio`, `evanesco`, `portus`, `accio`, `pensieve`) | Dividir, moverse y guardar espacios sin ratón | Proyectos | M | HU-4 | wip | [005-control](changes/005-control/spec.md) |
