@@ -590,6 +590,42 @@ fn main() {
             }
         }
         {
+            // 008: a real key event reaches the program as the Kitty sequence it asked for.
+            let live = workspace.tabs.selectedTabViewItem().unwrap().view(mtm).unwrap();
+            let pane = workspace::terminal_views(&live).remove(0);
+            let session = pane.session().unwrap();
+            let out = tempfile::tempdir().unwrap();
+            let file = out.path().join("keys");
+            session.write(
+                format!(
+                    "stty raw -echo; printf '\\e[>1u'; dd bs=1 count=15 2>/dev/null | od -c > '{}'; stty sane\r",
+                    file.display()
+                )
+                .into_bytes(),
+            );
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline && !session.terminal.lock().mode().contains(alacritty_terminal::term::TermMode::DISAMBIGUATE_ESC_CODES) {
+                thread::sleep(Duration::from_millis(20));
+            }
+            if !session.terminal.lock().mode().contains(alacritty_terminal::term::TermMode::DISAMBIGUATE_ESC_CODES) {
+                let term = session.terminal.lock();
+                let text: String = (0..term.screen_lines()).map(|l| (0..term.columns()).map(|c| term.grid()[Point::new(alacritty_terminal::index::Line(l as i32), Column(c))].c).collect::<String>().trim_end().to_owned() + "\n").collect();
+                panic!("sin modo; pantalla:\n{text}");
+            }
+            let key = |flags: NSEventModifierFlags| {
+                NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                    NSEventType::KeyDown, NSPoint::new(0.0, 0.0), flags, 0.0, workspace.window.windowNumber(), None,
+                    &NSString::from_str("\r"), &NSString::from_str("\r"), false, 36,
+                ).unwrap()
+            };
+            pane.keyDown(&key(NSEventModifierFlags::Shift));
+            pane.keyDown(&key(NSEventModifierFlags::Control));
+            pane.keyDown(&key(NSEventModifierFlags::empty()));
+            let seen = wait_for(|| fs::read_to_string(&file).ok().filter(|text| text.contains('\n') && text.len() > 20));
+            let bytes: String = seen.lines().map(|line| line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ")).filter(|line| !line.is_empty() && !line.chars().all(|c| c.is_ascii_digit())).collect::<Vec<_>>().join(" ");
+            assert_eq!(bytes, "033 [ 1 3 ; 2 u 033 [ 1 3 ; 5 u \\r", "teclas reales: {seen}");
+        }
+        {
             // 007: opacity and blur reach the real window and views.
             let blur_views = || {
                 let content = workspace.window.contentView().unwrap();

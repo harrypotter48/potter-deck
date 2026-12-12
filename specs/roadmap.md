@@ -14,6 +14,8 @@ Las historias HU-1 a HU-3 forman el MVP. HU-1 es la primera entrega seleccionada
 | HU-8 | Ir a pestañas con `⌘1..9` y abrir acciones desde una paleta de comandos | Moverse y actuar sin recordar cada atajo ni hechizo | Proyectos | M | HU-7 | done | [006-palette](archive/006-palette/spec.md) |
 | HU-9 | Ajustar transparencia y desenfoque de la ventana | Que la terminal se integre con el escritorio sin perder legibilidad | Proyectos | S | HU-3 | done | [007-transparency](archive/007-transparency/spec.md) |
 | HU-10 | Elegir temas con nombre (Gryffindor, Slytherin, Ravenclaw, Hufflepuff, Azkaban, Patronus) desde la configuración y la paleta | Cambiar el aspecto completo en un paso | Proyectos | M | HU-9 | proposed | — |
+| HU-11 | Abrir enlaces con `⌘`+clic | Abrir URLs de la salida (por ejemplo, el enlace para crear un PR) sin copiarlas | Proyectos | S | HU-1 | proposed | — |
+| HU-12 | Soportar el protocolo de teclado Kitty (`Shift+Enter` y teclas con modificadores) | Usar Pi y otros programas modernos de terminal sin perder atajos | Proyectos | M | HU-1 | wip | [008-kitty-keyboard](changes/008-kitty-keyboard/spec.md) |
 
 ## Referencias
 

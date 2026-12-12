@@ -1,6 +1,67 @@
 //! Encode AppKit key events as terminal input.
 use alacritty_terminal::term::TermMode;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags};
+use potterdeck::kitty::{self, Encoded, Key, Mods, Phase};
+
+fn mods_of(flags: NSEventModifierFlags) -> Mods {
+    Mods {
+        shift: flags.contains(NSEventModifierFlags::Shift),
+        alt: flags.contains(NSEventModifierFlags::Option),
+        ctrl: flags.contains(NSEventModifierFlags::Control),
+    }
+}
+
+/// Press or release of a lone modifier key, read from the flag it toggles.
+pub(super) fn modifier_phase(event: &NSEvent) -> Option<Phase> {
+    let flag = match event.keyCode() {
+        56 | 60 => NSEventModifierFlags::Shift,
+        58 | 61 => NSEventModifierFlags::Option,
+        59 | 62 => NSEventModifierFlags::Control,
+        _ => return None,
+    };
+    Some(if event.modifierFlags().contains(flag) { Phase::Press } else { Phase::Release })
+}
+
+/// Encodes an event with the Kitty protocol. `Classic` means "use `key_bytes`".
+pub(super) fn kitty_bytes(event: &NSEvent, phase: Phase, mode: TermMode) -> Encoded {
+    let flags = event.modifierFlags();
+    if flags.contains(NSEventModifierFlags::Command) {
+        return Encoded::Classic;
+    }
+    let mods = mods_of(flags);
+    let key = match event.keyCode() {
+        36 | 76 => Key::Enter,
+        48 => Key::Tab,
+        51 => Key::Backspace,
+        53 => Key::Escape,
+        115 => Key::Home,
+        119 => Key::End,
+        116 => Key::PageUp,
+        121 => Key::PageDown,
+        117 => Key::Delete,
+        123 => Key::Left,
+        124 => Key::Right,
+        125 => Key::Down,
+        126 => Key::Up,
+        56 => Key::Modifier(57441),
+        60 => Key::Modifier(57447),
+        59 => Key::Modifier(57442),
+        62 => Key::Modifier(57448),
+        58 => Key::Modifier(57443),
+        61 => Key::Modifier(57449),
+        _ => {
+            let Some(text) = event.charactersIgnoringModifiers() else { return Encoded::Classic };
+            let mut chars = text.to_string().chars().collect::<Vec<_>>();
+            let (Some(c), None) = (chars.pop(), chars.pop()) else { return Encoded::Classic };
+            Key::Char(c.to_lowercase().next().unwrap_or(c))
+        }
+    };
+    let shifted = event
+        .characters()
+        .and_then(|text| text.to_string().chars().next())
+        .filter(|_| mods.shift);
+    kitty::encode(key, mods, phase, shifted, mode)
+}
 
 pub(super) fn key_bytes(event: &NSEvent, mode: TermMode) -> Option<Vec<u8>> {
     let flags = event.modifierFlags();

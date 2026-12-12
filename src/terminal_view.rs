@@ -17,6 +17,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use potterdeck::config;
 use potterdeck::session::{Session, Size, login_shell};
 
+use potterdeck::kitty::{self, Encoded, Phase};
 #[path = "terminal_view/keyboard.rs"]
 mod keyboard;
 #[path = "terminal_view/pointer.rs"]
@@ -89,10 +90,34 @@ define_class!(
             self.draw_contents();
         }
 
+        #[unsafe(method(keyUp:))]
+        fn key_up(&self, event: &NSEvent) {
+            self.send_kitty(event, Phase::Release);
+        }
+
+        #[unsafe(method(flagsChanged:))]
+        fn flags_changed(&self, event: &NSEvent) {
+            if let Some(phase) = keyboard::modifier_phase(event) {
+                self.send_kitty(event, phase);
+            }
+        }
+
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
             let Some(session) = self.session() else { return };
+            session.reset_keyboard_if_shell_foreground();
             let mode = *session.terminal.lock().mode();
+            let phase = if event.isARepeat() { Phase::Repeat } else { Phase::Press };
+            if kitty::active(mode) {
+                match keyboard::kitty_bytes(event, phase, mode) {
+                    Encoded::Send(bytes) => {
+                        session.write(bytes);
+                        return;
+                    }
+                    Encoded::Nothing => return,
+                    Encoded::Classic => {}
+                }
+            }
             if let Some(bytes) = keyboard::key_bytes(event, mode) {
                 {
                     let mut term = session.terminal.lock();
@@ -347,6 +372,17 @@ impl TerminalView {
         }
         self.sync_size();
         self.setNeedsDisplay(true);
+    }
+
+    /// Key releases and modifier changes only reach programs that asked for event types.
+    fn send_kitty(&self, event: &NSEvent, phase: Phase) {
+        let Some(session) = self.session() else { return };
+        let mode = *session.terminal.lock().mode();
+        if kitty::active(mode)
+            && let Encoded::Send(bytes) = keyboard::kitty_bytes(event, phase, mode)
+        {
+            session.write(bytes);
+        }
     }
 
     fn sync_size(&self) {

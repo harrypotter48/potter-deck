@@ -140,3 +140,26 @@ fn a_fresh_shell_never_reports_the_launcher_directory() {
     }
     assert_eq!(wrong, 0, "fresh shells reported another directory");
 }
+
+#[test]
+fn kitty_modes_follow_the_program_and_return_the_keyboard_to_the_shell() {
+    // 008 RF-1, RF-2, INV-3
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".zshrc"), "PROMPT='> '\n").unwrap();
+    let pane = Session::spawn(root.path(), SIZE, Some(root.path()), || {}).unwrap();
+    let mode = || *pane.terminal.lock().mode();
+    assert!(!mode().contains(TermMode::DISAMBIGUATE_ESC_CODES));
+
+    // A program holding the foreground keeps its modes.
+    assert!(pane.write(b"printf '\\e[>1u'; sleep 3\r".to_vec()));
+    wait_for(|| mode().contains(TermMode::DISAMBIGUATE_ESC_CODES));
+    thread::sleep(Duration::from_millis(300));
+    pane.reset_keyboard_if_shell_foreground();
+    assert!(mode().contains(TermMode::DISAMBIGUATE_ESC_CODES), "el programa sigue en primer plano");
+
+    // Once it ends without popping them, the shell gets a normal keyboard back.
+    wait_for(|| {
+        pane.reset_keyboard_if_shell_foreground();
+        !mode().contains(TermMode::DISAMBIGUATE_ESC_CODES)
+    });
+}

@@ -147,10 +147,7 @@ impl Session {
         options.env.extend(env);
         let pty = tty::new(&options, size.window(), 0)?;
         let pid = pty.child().id();
-        let config = term::Config {
-            scrolling_history: crate::config::current().scrollback,
-            ..term::Config::default()
-        };
+        let config = term_config(crate::config::current().scrollback);
         let terminal = Arc::new(FairMutex::new(Term::new(config, &size, events.clone())));
         let io = EventLoop::new(terminal.clone(), events.clone(), pty, true, false)?;
         let _ = events.0.channel.set(io.channel());
@@ -208,10 +205,16 @@ impl Session {
 
     /// Applies a new history length to a running session.
     pub fn set_scrollback(&self, lines: usize) {
-        self.terminal.lock().set_options(term::Config {
-            scrolling_history: lines,
-            ..term::Config::default()
-        });
+        self.terminal.lock().set_options(term_config(lines));
+    }
+
+    /// Gives the keyboard back to the shell: when the shell is the foreground process again
+    /// (the program that asked for Kitty modes ended or died), drops every pushed mode.
+    pub fn reset_keyboard_if_shell_foreground(&self) {
+        let mut term = self.terminal.lock();
+        if crate::kitty::active(*term.mode()) && cwd::shell_is_foreground(self.pid) {
+            alacritty_terminal::vte::ansi::Handler::pop_keyboard_modes(&mut *term, u16::MAX);
+        }
     }
 
     pub fn scroll(&self, lines: i32) {
@@ -277,5 +280,14 @@ pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
         format!("\x1b[200~{text}\x1b[201~").into_bytes()
     } else {
         text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+    }
+}
+
+/// Engine options shared by new and reloaded sessions. Kitty keyboard stays on: it only acts when a program asks for it.
+fn term_config(scrollback: usize) -> term::Config {
+    term::Config {
+        scrolling_history: scrollback,
+        kitty_keyboard: true,
+        ..term::Config::default()
     }
 }

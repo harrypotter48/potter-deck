@@ -31,3 +31,13 @@ pub fn process_directory(pid: u32) -> Option<PathBuf> {
     let path = PathBuf::from(path.to_str().ok()?);
     path.is_absolute().then_some(path)
 }
+
+/// True when `pid` (a session leader) owns its terminal's foreground process group.
+pub fn shell_is_foreground(pid: u32) -> bool {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as c_int;
+    let read = unsafe {
+        libc::proc_pidinfo(pid as c_int, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size)
+    };
+    read == size && info.e_tpgid == info.pbi_pgid
+}
