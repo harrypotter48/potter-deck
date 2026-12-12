@@ -1,6 +1,6 @@
 # Spec 008 · Protocolo de teclado Kitty
 
-> Estado: aprobada por el usuario; en construcción · Tier: story · DoD: normal · Repo: PotterDeck
+> Estado: archivada · aceptada por el usuario tras probarla con Pi · Tier: story · DoD: normal · Repo: PotterDeck
 > Origen: HU-12. El usuario quiere usar Pi (pi.dev) desde PotterDeck. Pi pide el protocolo de teclado Kitty para distinguir `Shift+Enter` (salto de línea) de `Enter` (enviar).
 
 ## Alcance
