@@ -1,6 +1,6 @@
 # Spec 016 · Repositorio listo para ser público
 
-> Estado: implementada, pendiente de revisión del usuario · Tier: story · DoD: normal · Repo: PotterDeck
+> Estado: archivada · revisada por el usuario y fusionada en main (PR 1) · Tier: story · DoD: normal · Repo: PotterDeck
 > Origen: HU-17. El repositorio es público desde 2026-12-16 y no tenía README, licencia ni avisos de terceros.
 
 ## Requisitos
