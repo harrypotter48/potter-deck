@@ -38,6 +38,7 @@ enum Act {
     PreviousPanel,
     ReturnFromIde,
     OpenConfig,
+    Theme(Option<&'static str>),
     GoTab(usize),
     Space(String),
 }
@@ -358,6 +359,16 @@ fn entries(origin: &TerminalView, tabs: &objc2_app_kit::NSTabView) -> Vec<Entry>
             action("Reparo · Abrir configuración", Act::OpenConfig, None),
         ]);
     }
+    for theme in &config::THEMES {
+        list.push(Entry {
+            title: format!("Aspecto · Tema {}", theme.title),
+            hint: if config.theme.as_deref() == Some(theme.name) { "activo".to_owned() } else { String::new() },
+            act: Act::Theme(Some(theme.name)),
+        });
+    }
+    if config.theme.is_some() {
+        list.push(action("Aspecto · Quitar el tema (volver a mis colores)", Act::Theme(None), None));
+    }
     let items = tabs.tabViewItems();
     let count = items.len();
     for (index, tab) in items.iter().enumerate() {
@@ -389,6 +400,7 @@ fn execute(act: Act, pane: u64) -> Result<(), String> {
             let path = path.canonicalize().map_err(|error| error.to_string())?;
             crate::ide::open(OpenRequest { pane, target: OpenTarget::File { path, line: None } })
         }
+        Act::Theme(name) => config::save_theme(name).map_err(|error| error.to_string()),
         Act::GoTab(index) => {
             let tabs = running_tabs().ok_or("La ventana de PotterDeck no está disponible.")?;
             tabs.selectTabViewItemAtIndex(isize::try_from(index).unwrap_or(0));

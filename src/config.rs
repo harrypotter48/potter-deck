@@ -1,4 +1,5 @@
 //! User configuration: defaults, validation, `config.toml` location and the live copy.
+mod themes;
 mod toml;
 
 use std::collections::HashMap;
@@ -12,6 +13,8 @@ use std::time::SystemTime;
 
 use alacritty_terminal::vte::ansi::Rgb;
 use toml::{Entry, Value};
+
+pub use themes::{THEMES, Theme, find as find_theme, with_theme};
 
 const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
     Rgb { r, g, b }
@@ -198,6 +201,8 @@ pub struct Config {
     pub ansi: [Rgb; 16],
     pub border_color: Rgb,
     pub border_width: f64,
+    /// Named theme in force; it replaces `[colors]` and the border color.
+    pub theme: Option<String>,
     /// Opacity of the default background, from 0.2 to 1.0.
     pub window_opacity: f64,
     /// Blur what is behind the window (only visible when `window_opacity < 1`).
@@ -225,6 +230,7 @@ impl Default for Config {
             ansi: ANSI,
             border_color: rgb(143, 206, 255),
             border_width: 2.0,
+            theme: None,
             window_opacity: 1.0,
             window_blur: false,
             scrollback: 20_000,
@@ -260,6 +266,14 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
         }
     }
     resolve_shortcuts(&mut config, keys, &mut warnings);
+    if let Some(theme) = config.theme.as_deref().and_then(find_theme) {
+        config.foreground = theme.foreground;
+        config.background = theme.background;
+        config.cursor = theme.cursor;
+        config.selection = theme.selection;
+        config.border_color = theme.border;
+        config.ansi = theme.ansi;
+    }
     if config.window_blur && config.window_opacity >= 1.0 {
         warnings.push("[window] blur no se nota con opacity = 1.0; baja opacity para verlo".into());
     }
@@ -311,6 +325,14 @@ fn apply(
                 *slot = parse_color(item)?;
             }
             config.ansi = ansi;
+        }
+        ("theme", "name") => {
+            let name = text(value)?;
+            if find_theme(&name).is_none() {
+                let names: Vec<_> = THEMES.iter().map(|theme| theme.name).collect();
+                return Err(format!("tema «{name}» desconocido; los hay: {}", names.join(", ")));
+            }
+            config.theme = Some(name.trim().to_lowercase());
         }
         ("border", "color") => config.border_color = color(value)?,
         ("border", "width") => config.border_width = number(value, 0.0, 10.0)?,
@@ -448,6 +470,11 @@ ansi = [
   "#9ec0ff", "#dab3f9", "#9ddfe2", "#f4f7fb",
 ]
 
+# Tema con nombre (gryffindor, slytherin, ravenclaw, hufflepuff, azkaban, patronus).
+# Con tema, sustituye a [colors] y al color de [border]; quita la línea para volver a tus colores.
+[theme]
+# name = "gryffindor"
+
 [border]
 color = "#8fceff"
 width = 2
@@ -551,6 +578,13 @@ pub fn load() -> (Config, Vec<String>) {
 /// Last modification time, or `None` while the file does not exist.
 pub fn modified() -> Option<SystemTime> {
     fs::metadata(path().ok()?).and_then(|meta| meta.modified()).ok()
+}
+
+/// Sets `[theme] name` in `config.toml` (or removes it with `None`); the file watcher applies it.
+pub fn save_theme(name: Option<&str>) -> io::Result<()> {
+    let path = ensure_default_file()?;
+    let text = fs::read_to_string(&path)?;
+    fs::write(&path, with_theme(&text, name))
 }
 
 /// Creates the default file if absent and never overwrites an existing one.

@@ -17,9 +17,9 @@ const SOCKET_ENV: &str = "POTTERDECK_SOCKET";
 const PANE_ENV: &str = "POTTERDECK_PANE";
 
 /// Names PotterDeck links into every shell's PATH.
-pub const COMMANDS: [&str; 10] = [
+pub const COMMANDS: [&str; 12] = [
     "alohamora", "reparo", "revelio", "hechizos", "geminio", "evanesco", "portus", "accio", "pensieve",
-    "term",
+    "colovaria", "scourgify", "term",
 ];
 
 const GRIMORIO: &str = "\
@@ -34,12 +34,14 @@ Grimorio de PotterDeck
   pensieve <n>       Abre el espacio «n» (o va a él si ya está abierto)
   pensieve close [n] Cierra el espacio «n» (por defecto, el de esta pestaña)
   pensieve list      Lista los espacios · pensieve forget <n> borra uno
+  colovaria [tema]   Cambia el tema de colores (sin argumento, los lista) · colovaria off lo quita
+  scourgify [args]   Abre la interfaz de Mac Cleaner (mac-cleaner-ui) en este panel
   reparo             Abre config.toml para ajustar fuente, colores y atajos
   revelio            Revela errores ocultos en config.toml (valida el archivo)
   hechizos           Muestra este grimorio
 
 Versión muggle: term open <ruta> · term split <lado> · term close · term tab new
-               term focus <lado> · term layout save|open|close|list|delete · term config [path|check|default] · term help
+               term focus <lado> · term theme [tema|off] · term clean · term layout save|open|close|list|delete · term config [path|check|default] · term help
 ";
 
 pub fn invoked_as_command() -> bool {
@@ -113,9 +115,58 @@ pub fn run_command(args: &[OsString]) -> Result<(), String> {
                 &format!("Sumergiéndote en el recuerdo «{name}»…"),
             )
         }
+        ("scourgify", rest) | ("term", ["clean", rest @ ..]) => scourgify(rest),
+        ("colovaria", []) | ("term", ["theme"]) => list_themes(),
+        ("colovaria", [name]) | ("term", ["theme", name]) => set_theme(name),
         ("accio", _) => Err("Accio necesita un lado: accio <right|left|up|down|next|prev>".into()),
         _ => Err(USAGE.into()),
     }
+}
+
+/// Replaces this process with Mac Cleaner's terminal UI, which then owns the pane until it quits.
+fn scourgify(args: &[&str]) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+
+    const PROGRAM: &str = "mac-cleaner-ui";
+    let fallback = env::var_os("HOME").map(|home| Path::new(&home).join(".local/bin").join(PROGRAM));
+    let program = env::var_os("PATH")
+        .into_iter()
+        .flat_map(|paths| env::split_paths(&paths).collect::<Vec<_>>())
+        .map(|dir| dir.join(PROGRAM))
+        .chain(fallback)
+        .find(|path| path.is_file())
+        .ok_or("Scourgify no encuentra mac-cleaner-ui: instálalo (improve-my-mac) y deja el enlace en ~/.local/bin.")?;
+    println!("¡Scourgify! Limpiando…");
+    let error = std::process::Command::new(&program).args(args).exec();
+    Err(format!("Scourgify no pudo abrir {}: {error}", program.display()))
+}
+
+fn list_themes() -> Result<(), String> {
+    let active = config::load().0.theme;
+    println!("Colovaria · colores del Gran Comedor:");
+    for theme in &config::THEMES {
+        let mark = if active.as_deref() == Some(theme.name) { "●" } else { " " };
+        println!("  {mark} {:<11} {}", theme.name, theme.title);
+    }
+    println!("Cambia con `colovaria <tema>`; `colovaria off` vuelve a tus colores.");
+    Ok(())
+}
+
+fn set_theme(name: &str) -> Result<(), String> {
+    let chosen = if matches!(name, "off" | "ninguno") {
+        None
+    } else {
+        Some(config::find_theme(name).ok_or_else(|| {
+            let names: Vec<_> = config::THEMES.iter().map(|theme| theme.name).collect();
+            format!("Colovaria no conoce «{name}»: usa {} u off.", names.join(", "))
+        })?)
+    };
+    config::save_theme(chosen.map(|theme| theme.name)).map_err(|error| error.to_string())?;
+    match chosen {
+        Some(theme) => println!("¡Colovaria! Los colores de {} cubren la terminal…", theme.title),
+        None => println!("¡Finite! Vuelven tus colores de config.toml…"),
+    }
+    Ok(())
 }
 
 fn open_path(argument: &OsStr) -> Result<(), String> {

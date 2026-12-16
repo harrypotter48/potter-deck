@@ -124,3 +124,74 @@ fn command_marks_and_notification_threshold_are_read_and_validated() {
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert_eq!((config.command_marks, config.notify_after), (true, 10));
 }
+
+#[test]
+fn a_named_theme_replaces_the_colors_and_an_unknown_one_warns() {
+    // 012 RF-1, RF-2, RF-3
+    let (config, warnings) = config::parse("[colors]\nbackground = \"#010203\"\n[theme]\nname = \"Slytherin\"\n[border]\nwidth = 4\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let slytherin = config::find_theme("slytherin").unwrap();
+    assert_eq!(config.theme.as_deref(), Some("slytherin"));
+    assert_eq!(config.background, slytherin.background);
+    assert_eq!(config.ansi, slytherin.ansi);
+    assert_eq!(config.border_color, slytherin.border);
+    assert_eq!(config.border_width, 4.0, "el ancho del borde sigue siendo del usuario");
+
+    let (config, warnings) = config::parse("[colors]\nbackground = \"#010203\"\n[theme]\nname = \"durmstrang\"\n");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("línea 4:") && warnings[0].contains("gryffindor"), "{warnings:?}");
+    assert_eq!(config.theme, None);
+    assert_eq!(config.background.b, 3, "sin tema válido quedan los colores del usuario");
+}
+
+#[test]
+fn every_theme_is_readable() {
+    // 012 RF-4
+    fn luminance(c: alacritty_terminal::vte::ansi::Rgb) -> f64 {
+        let channel = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+    }
+    fn contrast(a: alacritty_terminal::vte::ansi::Rgb, b: alacritty_terminal::vte::ansi::Rgb) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+    assert_eq!(config::THEMES.len(), 6);
+    let mut weak = Vec::new();
+    for theme in &config::THEMES {
+        let mut check = |label: String, ratio: f64, minimum: f64| {
+            if ratio < minimum {
+                weak.push(format!("{} {label}: {ratio:.1} < {minimum}", theme.name));
+            }
+        };
+        check("texto".into(), contrast(theme.foreground, theme.background), 7.0);
+        check("cursor".into(), contrast(theme.cursor, theme.background), 3.0);
+        check("borde".into(), contrast(theme.border, theme.background), 3.0);
+        check("selección".into(), contrast(theme.foreground, theme.selection), 4.5);
+        for index in [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14] {
+            check(format!("ansi {index}"), contrast(theme.ansi[index], theme.background), 3.0);
+        }
+    }
+    assert!(weak.is_empty(), "{weak:#?}");
+}
+
+#[test]
+fn saving_a_theme_edits_only_its_line() {
+    // 012 RF-5
+    let original = "[font]\nsize = 13 # mío\n\n[theme]\n# name = \"gryffindor\"\n\n[keys]\nnew_tab = \"cmd+t\"\n";
+    let set = config::with_theme(original, Some("azkaban"));
+    assert_eq!(set, "[font]\nsize = 13 # mío\n\n[theme]\nname = \"azkaban\"\n# name = \"gryffindor\"\n\n[keys]\nnew_tab = \"cmd+t\"\n");
+    let changed = config::with_theme(&set, Some("patronus"));
+    assert_eq!(changed.matches("name = ").count(), 2, "reemplaza la línea, no suma otra");
+    assert!(changed.contains("name = \"patronus\"") && !changed.contains("azkaban"));
+    assert_eq!(config::with_theme(&changed, None), original, "quitarlo deja el archivo como estaba");
+    // Without a [theme] section it is appended.
+    assert_eq!(config::with_theme("[font]\nsize = 13\n", Some("slytherin")), "[font]\nsize = 13\n\n[theme]\nname = \"slytherin\"\n");
+    assert_eq!(config::with_theme("", Some("slytherin")), "[theme]\nname = \"slytherin\"\n");
+    // The result is read back as that theme.
+    let (parsed, warnings) = config::parse(&config::with_theme(config::TEMPLATE, Some("ravenclaw")));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(parsed.theme.as_deref(), Some("ravenclaw"));
+}
