@@ -1,15 +1,15 @@
-# Seguridad
+# Security
 
-Si encuentras una vulnerabilidad, **no abras un issue público**. Usa los avisos privados de GitHub: pestaña **Security → Report a vulnerability** de este repositorio.
+If you find a vulnerability, **do not open a public issue**. Use GitHub's private reporting: the **Security → Report a vulnerability** tab of this repository.
 
-Incluye qué ocurre, cómo reproducirlo y el commit (`git rev-parse HEAD`) o la versión publicada. Es un proyecto personal: se responde en cuanto se puede y no hay plazos garantizados.
+Include what happens, how to reproduce it, and the commit (`git rev-parse HEAD`) or the published version. This is a personal project: reports are answered as soon as possible, with no guaranteed timelines.
 
-## Qué importa especialmente
+## What matters most
 
-- El socket Unix privado de los hechizos (permisos del directorio y quién puede escribir).
-- La descarga de Fresh (versión fijada y SHA-256) y, cuando exista, la actualización de PotterDeck.
-- Lo que un programa de la terminal puede provocar con secuencias de escape (portapapeles, enlaces OSC 8, notificaciones).
+- The private Unix socket used by the spells (directory permissions and who can write to it).
+- The Fresh download (pinned version and SHA-256) and, once it exists, the PotterDeck self-update.
+- What a terminal program can trigger with escape sequences (clipboard, OSC 8 links, notifications).
 
-## Versiones
+## Supported versions
 
-Solo se da soporte a la última versión publicada.
+Only the latest published version is supported.

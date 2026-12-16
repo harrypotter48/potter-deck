@@ -1,10 +1,10 @@
-# Licencias de terceros
+# Third-party licenses
 
-PotterDeck se distribuye bajo Apache-2.0 (ver `LICENSE`). Estas son las dependencias de `Cargo.lock` y la licencia que declara cada una; el texto completo está en el repositorio de cada crate. Para las que ofrecen varias licencias («OR»), PotterDeck usa la permisiva.
+PotterDeck is distributed under Apache-2.0 (see `LICENSE`). These are the dependencies in `Cargo.lock` and the license each one declares; the full text is in each crate's repository. For dual-licensed crates ("OR"), PotterDeck uses the permissive option.
 
-Herramienta externa, no incluida: **Fresh** (GPL-3.0), que se descarga aparte para el modo IDE.
+External tool, not included: **Fresh** (GPL-3.0), downloaded separately for IDE mode.
 
-| Crate | Versión | Licencia | Repositorio |
+| Crate | Version | License | Repository |
 |---|---|---|---|
 | aho-corasick | 1.1.5 | Unlicense OR MIT | https://github.com/BurntSushi/aho-corasick |
 | alacritty_terminal | 0.26.0 | Apache-2.0 | https://github.com/alacritty/alacritty |

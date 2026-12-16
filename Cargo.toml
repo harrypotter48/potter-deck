@@ -2,7 +2,7 @@
 name = "potterdeck"
 version = "0.1.0"
 edition = "2024"
-description = "Terminal nativa para macOS con splits, modo IDE (Fresh), paleta de comandos y hechizos"
+description = "Native macOS terminal with splits, an IDE mode (Fresh), a command palette and spells"
 license = "Apache-2.0"
 repository = "https://github.com/harrypotter48/potter-deck"
 readme = "README.md"

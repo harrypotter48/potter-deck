@@ -7,7 +7,7 @@
 
 - RF-1: `LICENSE` contiene el texto de Apache-2.0 y `NOTICE` indica el titular («the PotterDeck authors») y que Fresh (GPL-3.0) no se incluye.
 - RF-2: `Cargo.toml` declara `license = "Apache-2.0"`, `repository`, `description`, `readme` y `publish = false` (no se publica en crates.io por accidente).
-- RF-3: `README.md` explica qué es, qué trae, cómo instalarlo, los hechizos, los atajos, la configuración, las herramientas externas, el desarrollo y la licencia. Todo lo que afirma existe en el código a esta fecha.
+- RF-3: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `NOTICE` y `THIRD_PARTY_LICENSES.md` están en inglés (decisión del usuario: los documentos públicos del repo van en inglés; specs, roadmap y aplicación siguen en español). `README.md` explica qué es, qué trae, cómo instalarlo, los hechizos, los atajos, la configuración, las herramientas externas, el desarrollo y la licencia. Todo lo que afirma existe en el código a esta fecha.
 - RF-4: `THIRD_PARTY_LICENSES.md` lista cada dependencia de `Cargo.lock` con versión, licencia y repositorio, y nombra a Fresh como herramienta externa GPL-3.0.
 - RF-5: `deny.toml` permite solo licencias permisivas (sin GPL ni AGPL) para `cargo deny check licenses`.
 - RF-6: `CONTRIBUTING.md` explica el flujo por PR a `main`, las specs, las pruebas y la política de dependencias; `SECURITY.md` pide reportar por los avisos privados de GitHub.

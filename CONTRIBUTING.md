@@ -1,25 +1,25 @@
-# Contribuir a PotterDeck
+# Contributing to PotterDeck
 
-Gracias por el interés. Es un proyecto personal, así que las contribuciones se revisan sin prisa.
+Thanks for your interest. This is a personal project, so contributions are reviewed without a fixed schedule.
 
-## Flujo
+## Workflow
 
-1. `main` está protegido: todo entra por pull request. Trabaja en una rama (`feat/…`, `fix/…`, `docs/…`).
-2. Para un cambio de comportamiento, escribe o actualiza su especificación en `specs/changes/NNN-nombre/` (requisitos verificables y su `validation.md`). El `roadmap.md` lista las historias.
-3. Mensajes de commit claros y en imperativo. Cuando se active [release-please](https://github.com/googleapis/release-please) (spec 014) se pedirá el formato convencional (`feat:`, `fix:`, `docs:`…), porque con él se calcula la versión.
-4. Antes de abrir el PR deben pasar:
+1. `main` is protected: everything goes in through a pull request. Work on a branch (`feat/…`, `fix/…`, `docs/…`).
+2. For a behavior change, write or update its specification in `specs/changes/NNN-name/` (verifiable requirements plus a `validation.md`). `roadmap.md` lists the stories. The specs are currently in Spanish.
+3. Write clear, imperative commit messages. Once [release-please](https://github.com/googleapis/release-please) is enabled (spec 014), the conventional format (`feat:`, `fix:`, `docs:`…) will be required, because the version is computed from it.
+4. Before opening the PR, these must pass:
 
 ```sh
 cargo clippy --all-targets --features native-tests
 cargo test --features native-tests
 ```
 
-## Dependencias y licencias
+## Dependencies and licenses
 
-PotterDeck es Apache-2.0. No se añaden dependencias con copyleft fuerte (GPL, AGPL): `cargo deny check licenses` usa `deny.toml`. Si añades una, actualiza `THIRD_PARTY_LICENSES.md`.
+PotterDeck is Apache-2.0. Dependencies with strong copyleft (GPL, AGPL) are not added: `cargo deny check licenses` reads `deny.toml`. If you add one, update `THIRD_PARTY_LICENSES.md`.
 
-Fresh es GPL-3.0 y nunca se empaqueta: se descarga aparte.
+Fresh is GPL-3.0 and is never bundled: it is downloaded separately.
 
-## Pruebas
+## Tests
 
-Las pruebas que abren AppKit están tras la característica `native-tests` y corren sin ventana visible. Lo que no tiene prueba automática se anota en el `validation.md` de la spec, en «Sin verificar».
+Tests that open AppKit sit behind the `native-tests` feature and run without a visible window. Anything without an automated test is listed in the spec's `validation.md` under "Sin verificar" (not verified).
