@@ -2,6 +2,13 @@
 name = "potterdeck"
 version = "0.1.0"
 edition = "2024"
+description = "Terminal nativa para macOS con splits, modo IDE (Fresh), paleta de comandos y hechizos"
+license = "Apache-2.0"
+repository = "https://github.com/harrypotter48/potter-deck"
+readme = "README.md"
+keywords = ["terminal", "macos", "appkit"]
+categories = ["command-line-utilities"]
+publish = false
 
 [dependencies]
 alacritty_terminal = "0.26"
