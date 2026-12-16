@@ -72,6 +72,7 @@ fn main() -> ExitCode {
             }
         };
         workspace.show();
+        potterdeck::update::spawn_background(workspace::announce);
         reload::watch(&workspace.window, &warnings);
         workspace.app.run();
         ExitCode::SUCCESS

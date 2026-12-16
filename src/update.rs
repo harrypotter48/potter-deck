@@ -192,3 +192,157 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     }
     Ok(())
 }
+
+// ---- Modo y comprobación automática (RF-10 a RF-12) ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Remind,
+    Auto,
+    Off,
+}
+
+impl Mode {
+    pub fn parse(text: &str) -> Option<Mode> {
+        match text.trim().to_lowercase().as_str() {
+            "remind" => Some(Mode::Remind),
+            "auto" => Some(Mode::Auto),
+            "off" => Some(Mode::Off),
+            _ => None,
+        }
+    }
+}
+
+const DAY: u64 = 24 * 60 * 60;
+
+/// Lo que la comprobación automática recuerda entre arranques.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct State {
+    /// Segundos Unix de la última consulta.
+    pub last_check: u64,
+    /// Última versión de la que ya se avisó.
+    pub notified: Option<String>,
+    /// Versión más nueva conocida (para la paleta).
+    pub available: Option<String>,
+}
+
+impl State {
+    pub fn parse(text: &str) -> State {
+        let mut state = State::default();
+        for line in text.lines() {
+            match line.split_once('=') {
+                Some(("last_check", value)) => state.last_check = value.trim().parse().unwrap_or(0),
+                Some(("notified", value)) if !value.trim().is_empty() => state.notified = Some(value.trim().into()),
+                Some(("available", value)) if !value.trim().is_empty() => state.available = Some(value.trim().into()),
+                _ => {}
+            }
+        }
+        state
+    }
+
+    pub fn to_text(&self) -> String {
+        format!(
+            "last_check={}\nnotified={}\navailable={}\n",
+            self.last_check,
+            self.notified.as_deref().unwrap_or(""),
+            self.available.as_deref().unwrap_or("")
+        )
+    }
+
+    fn due(&self, now: u64) -> bool {
+        now.saturating_sub(self.last_check) >= DAY
+    }
+}
+
+/// Junto a `config.toml`; `POTTERDECK_UPDATE_STATE` lo cambia (pruebas).
+pub fn state_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("POTTERDECK_UPDATE_STATE").map(PathBuf::from) {
+        return Some(path);
+    }
+    Some(crate::config::app_directory("XDG_CONFIG_HOME", "Library/Application Support").ok()?.join("update-state.txt"))
+}
+
+pub fn load_state() -> State {
+    state_path().and_then(|path| fs::read_to_string(path).ok()).map(|text| State::parse(&text)).unwrap_or_default()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Nada que decir (no tocaba, al día, ya avisado, `off` o sin red).
+    Quiet,
+    /// Hay una versión nueva y es la primera vez que se avisa.
+    Remind(String),
+    /// Se instaló; se aplica al reiniciar.
+    Applied(String),
+}
+
+/// Una pasada de la comprobación automática. Los fallos son silenciosos: no se devuelven (RF-12).
+pub fn auto_check(source: &Source, mode: Mode, current: &str, app: Option<&Path>, state_file: &Path, now: u64) -> Outcome {
+    if mode == Mode::Off {
+        return Outcome::Quiet;
+    }
+    let mut state = fs::read_to_string(state_file).map(|text| State::parse(&text)).unwrap_or_default();
+    if !state.due(now) {
+        return Outcome::Quiet;
+    }
+    let save = |state: &State| {
+        let _ = crate::layout::write_atomic(state_file, &state.to_text());
+    };
+    // Se anota la consulta aunque falle, para no insistir contra una red caída más de una vez al día.
+    state.last_check = now;
+    let latest = match check(source, current) {
+        Ok(Check::Newer(latest)) => latest,
+        Ok(Check::UpToDate) => {
+            state.available = None;
+            save(&state);
+            return Outcome::Quiet;
+        }
+        Err(error) => {
+            eprintln!("PotterDeck: comprobación de versión omitida: {error}");
+            save(&state);
+            return Outcome::Quiet;
+        }
+    };
+    state.available = Some(latest.clone());
+    let auto_app = app.filter(|_| mode == Mode::Auto);
+    let outcome = if let Some(app) = auto_app {
+        match install(source, current, app) {
+            Ok(Check::Newer(version)) => Outcome::Applied(version),
+            Ok(Check::UpToDate) => Outcome::Quiet,
+            Err(error) => {
+                eprintln!("PotterDeck: actualización automática omitida: {error}");
+                Outcome::Quiet
+            }
+        }
+    } else if state.notified.as_deref() != Some(latest.as_str()) {
+        Outcome::Remind(latest.clone())
+    } else {
+        Outcome::Quiet
+    };
+    if outcome != Outcome::Quiet {
+        state.notified = Some(latest);
+    }
+    save(&state);
+    outcome
+}
+
+/// Lanza la comprobación sin bloquear el arranque y avisa desde el hilo principal.
+pub fn spawn_background(announce: fn(&str)) {
+    let mode = crate::config::current().update_mode;
+    if mode == Mode::Off {
+        return;
+    }
+    std::thread::spawn(move || {
+        let Some(state_file) = state_path() else { return };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        let app = installed_app().ok();
+        let message = match auto_check(&Source::official(), mode, VERSION, app.as_deref(), &state_file, now) {
+            Outcome::Quiet => return,
+            Outcome::Remind(version) => format!("Hay una versión nueva: {version}. Ejecuta `potterdeck update` o usa la paleta."),
+            Outcome::Applied(version) => format!("Se actualizó a {version}. Se aplica al reiniciar PotterDeck."),
+        };
+        dispatch2::DispatchQueue::main().exec_async(move || announce(&message));
+    });
+}

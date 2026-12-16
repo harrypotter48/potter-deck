@@ -116,3 +116,62 @@ fn rollback_without_a_previous_version_says_so() {
     let app = installed(dir.path(), "0.1.0");
     assert!(rollback(&app).unwrap_err().contains("No hay una versión anterior"));
 }
+
+// ---- Modo y comprobación automática (RF-10 a RF-12, INV-3) ----
+use potterdeck::update::{Mode, Outcome, State, auto_check};
+
+const DAY: u64 = 86_400;
+
+#[test]
+fn the_mode_defaults_to_remind_and_is_read_from_the_file() {
+    assert_eq!(potterdeck::config::Config::default().update_mode, Mode::Remind);
+    let (parsed, _) = potterdeck::config::parse("[update]\nmode = \"auto\"\n");
+    assert_eq!(parsed.update_mode, Mode::Auto);
+    let (bad, warnings) = potterdeck::config::parse("[update]\nmode = \"siempre\"\n");
+    assert_eq!(bad.update_mode, Mode::Remind);
+    assert!(warnings.iter().any(|warning| warning.contains("siempre")));
+}
+
+#[test]
+fn remind_warns_once_per_version_and_checks_at_most_daily() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = release(dir.path(), "9.9.9", true);
+    let app = installed(dir.path(), "0.1.0");
+    let state = dir.path().join("state.txt");
+    let run = |now| auto_check(&source, Mode::Remind, "0.1.0", Some(&app), &state, now);
+    assert_eq!(run(1_000_000), Outcome::Remind("9.9.9".into()));
+    assert_eq!(run(1_000_000 + 60), Outcome::Quiet, "no consulta dos veces en un día");
+    assert_eq!(run(1_000_000 + DAY + 1), Outcome::Quiet, "ya avisó de esa versión");
+    assert_eq!(says(&app), "potterdeck 0.1.0", "remind nunca instala");
+    let saved = State::parse(&fs::read_to_string(&state).unwrap());
+    assert_eq!(saved.available.as_deref(), Some("9.9.9"));
+}
+
+#[test]
+fn auto_installs_and_off_does_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = release(dir.path(), "9.9.9", true);
+    let app = installed(dir.path(), "0.1.0");
+    let state = dir.path().join("state.txt");
+    assert_eq!(auto_check(&source, Mode::Off, "0.1.0", Some(&app), &state, 1_000_000), Outcome::Quiet);
+    assert!(!state.exists());
+    assert_eq!(says(&app), "potterdeck 0.1.0");
+    assert_eq!(
+        auto_check(&source, Mode::Auto, "0.1.0", Some(&app), &state, 1_000_000),
+        Outcome::Applied("9.9.9".into())
+    );
+    assert_eq!(says(&app), "potterdeck 9.9.9");
+}
+
+#[test]
+fn a_network_failure_is_silent_and_not_retried_the_same_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Source {
+        latest: format!("file://{}/missing.json", dir.path().display()),
+        downloads: format!("file://{}/dl", dir.path().display()),
+        proto: "=file",
+    };
+    let state = dir.path().join("state.txt");
+    assert_eq!(auto_check(&source, Mode::Remind, "0.1.0", None, &state, 5_000_000), Outcome::Quiet);
+    assert_eq!(State::parse(&fs::read_to_string(&state).unwrap()).last_check, 5_000_000);
+}

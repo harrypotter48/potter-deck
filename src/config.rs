@@ -215,6 +215,8 @@ pub struct Config {
     pub shell: Option<String>,
     /// Save tabs and splits on exit and rebuild them on the next launch.
     pub restore_layout: bool,
+    /// What PotterDeck does about new releases (spec 014): remind, install by itself, or nothing.
+    pub update_mode: crate::update::Mode,
     shortcuts: [Shortcut; 9],
 }
 
@@ -238,6 +240,7 @@ impl Default for Config {
             notify_after: 10,
             shell: None,
             restore_layout: true,
+            update_mode: crate::update::Mode::Remind,
             shortcuts: Action::ALL.map(Action::default_shortcut),
         }
     }
@@ -374,6 +377,11 @@ fn apply(
             };
             config.restore_layout = *flag;
         }
+        ("update", "mode") => {
+            let mode = text(value)?;
+            config.update_mode = crate::update::Mode::parse(&mode)
+                .ok_or_else(|| format!("mode «{mode}» desconocido; usa remind, auto u off"))?;
+        }
         ("keys", name) => {
             let action = Action::ALL
                 .into_iter()
@@ -495,6 +503,10 @@ scrollback = 20000
 
 [session]
 restore = true   # guarda pestañas y splits al salir y los recupera al abrir sin argumentos
+
+# Versiones nuevas: "remind" avisa una vez por versión, "auto" las instala al reiniciar, "off" no hace nada.
+[update]
+# mode = "remind"
 
 # Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V, ⌘Q y ⌘1 a ⌘9 están reservados.
 [keys]
