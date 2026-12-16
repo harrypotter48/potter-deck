@@ -33,6 +33,7 @@ impl Control {
         for name in super::COMMANDS {
             symlink(executable, directory.path().join(name))?;
         }
+        crate::session::zsh::write_startup_files(&directory.path().join("zsh"))?;
         let listener = UnixListener::bind(directory.path().join("control"))?;
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
@@ -62,12 +63,12 @@ impl Control {
         })
     }
 
-    pub fn shell_env(&self, pane: u64) -> io::Result<[(String, String); 3]> {
+    pub fn shell_env(&self, pane: u64) -> io::Result<Vec<(String, String)>> {
         let path = env::var_os("PATH").unwrap_or_default();
         let paths =
             std::iter::once(self.directory.path().to_owned()).chain(env::split_paths(&path));
         let path = env::join_paths(paths).map_err(io::Error::other)?;
-        Ok([
+        let mut env = vec![
             ("PATH".into(), path.to_string_lossy().into_owned()),
             (
                 SOCKET_ENV.into(),
@@ -78,7 +79,18 @@ impl Control {
                     .into_owned(),
             ),
             (PANE_ENV.into(), pane.to_string()),
-        ])
+        ];
+        if crate::config::current().command_marks {
+            env.push((
+                crate::session::zsh::USER_ZDOTDIR_ENV.into(),
+                env::var("ZDOTDIR").unwrap_or_default(),
+            ));
+            env.push((
+                "ZDOTDIR".into(),
+                self.directory.path().join("zsh").to_string_lossy().into_owned(),
+            ));
+        }
+        Ok(env)
     }
 
     pub fn stop(&self) {
@@ -87,6 +99,7 @@ impl Control {
             for name in std::iter::once("control").chain(super::COMMANDS) {
                 let _ = std::fs::remove_file(self.directory.path().join(name));
             }
+            let _ = std::fs::remove_dir_all(self.directory.path().join("zsh"));
             let _ = std::fs::remove_dir(self.directory.path());
         }
     }

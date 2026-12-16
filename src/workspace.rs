@@ -17,6 +17,8 @@ use potterdeck::term::Control;
 
 use crate::terminal_view::{TerminalView, rect};
 
+#[path = "workspace/alerts.rs"]
+pub(crate) mod alerts;
 #[path = "workspace/commands.rs"]
 pub(crate) mod commands;
 #[path = "workspace/control.rs"]
@@ -27,6 +29,8 @@ mod layout;
 mod menus;
 #[path = "workspace/palette.rs"]
 pub(crate) mod palette;
+#[path = "workspace/notify.rs"]
+mod notify;
 #[path = "workspace/panels.rs"]
 mod panels;
 #[path = "workspace/snapshot.rs"]
@@ -77,6 +81,9 @@ define_class!(
     unsafe impl NSTabViewDelegate for AppDelegate {
         #[unsafe(method(tabView:didSelectTabViewItem:))]
         fn tabView_didSelectTabViewItem(&self, _tabs: &NSTabView, tab: Option<&NSTabViewItem>) {
+            if let Some(tab) = tab {
+                alerts::clear(tab);
+            }
             if let Some(view) = tab.and_then(|tab| tab.view(self.mtm()))
                 && let Some(first) = terminal_views(&view).first()
             {

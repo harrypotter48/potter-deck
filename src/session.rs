@@ -15,9 +15,13 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::tty;
 
+mod command;
 mod cwd;
 mod palette;
+mod pty;
+pub mod zsh;
 
+pub use command::{Commands, Finished};
 pub use cwd::process_directory;
 pub use palette::palette_color;
 
@@ -89,12 +93,14 @@ impl EventListener for TerminalEvents {
     }
 }
 
-type Worker = JoinHandle<(EventLoop<tty::Pty, TerminalEvents>, State)>;
+type Worker = JoinHandle<(EventLoop<pty::MarkedPty, TerminalEvents>, State)>;
 
 pub struct Session {
     pub terminal: Arc<FairMutex<Term<TerminalEvents>>>,
     pub directory: PathBuf,
     pub pid: u32,
+    /// The command the shell is running or last ran, read from its OSC 133 marks.
+    pub commands: Arc<Commands>,
     events: TerminalEvents,
     worker: Mutex<Option<Worker>>,
 }
@@ -147,6 +153,9 @@ impl Session {
         options.env.extend(env);
         let pty = tty::new(&options, size.window(), 0)?;
         let pid = pty.child().id();
+        let commands = Arc::new(Commands::default());
+        let sink = Arc::clone(&commands);
+        let pty = pty::MarkedPty::new(pty, Arc::new(move |mark| sink.apply(mark)))?;
         let config = term_config(crate::config::current().scrollback);
         let terminal = Arc::new(FairMutex::new(Term::new(config, &size, events.clone())));
         let io = EventLoop::new(terminal.clone(), events.clone(), pty, true, false)?;
@@ -155,6 +164,7 @@ impl Session {
             terminal,
             directory,
             pid,
+            commands,
             events,
             worker: Mutex::new(Some(io.spawn())),
         })

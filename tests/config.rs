@@ -110,3 +110,17 @@ fn window_opacity_and_blur_are_read_and_validated() {
     let (_, warnings) = config::parse("[window]\nblur = \"si\"\n");
     assert_eq!(warnings.len(), 1, "{warnings:?}");
 }
+
+#[test]
+fn command_marks_and_notification_threshold_are_read_and_validated() {
+    let defaults = Config::default();
+    assert!(defaults.command_marks);
+    assert_eq!(defaults.notify_after, 10);
+    let (config, warnings) = config::parse("[terminal]\ncommand_marks = false\n[notifications]\nafter = 30\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(!config.command_marks);
+    assert_eq!(config.notify_after, 30);
+    let (config, warnings) = config::parse("[notifications]\nafter = 2.5\n[terminal]\ncommand_marks = 3\n");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert_eq!((config.command_marks, config.notify_after), (true, 10));
+}

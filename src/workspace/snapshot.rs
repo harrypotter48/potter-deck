@@ -40,7 +40,7 @@ pub(crate) fn capture_from(tabs: &NSTabView) -> Option<Saved> {
 pub(crate) fn capture_tab(tab: &NSTabViewItem) -> Option<Tab> {
     // In IDE mode the shell layout is the first subview, hidden behind the editor.
     let root = tab.view(MainThreadMarker::new()?)?.subviews().firstObject()?;
-    Some(Tab { label: tab.label().to_string(), space: space_of(tab), root: node(&root)? })
+    Some(Tab { label: super::alerts::plain_label(tab), space: space_of(tab), root: node(&root)? })
 }
 
 /// Adds `tab` as the last tab, selects it and records the workspace it belongs to.

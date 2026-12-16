@@ -40,6 +40,6 @@ pub(crate) fn shell_env(pane: u64) -> io::Result<HashMap<String, String>> {
             .borrow()
             .upgrade()
             .ok_or_else(|| io::Error::other("El canal de PotterDeck no está disponible."))?;
-        Ok(control.shell_env(pane)?.into())
+        Ok(control.shell_env(pane)?.into_iter().collect())
     })
 }

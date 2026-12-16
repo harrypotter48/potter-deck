@@ -203,6 +203,10 @@ pub struct Config {
     /// Blur what is behind the window (only visible when `window_opacity < 1`).
     pub window_blur: bool,
     pub scrollback: usize,
+    /// Hooks in new `zsh` panes that report where each command starts and ends (OSC 133).
+    pub command_marks: bool,
+    /// Seconds a command must take before its end is announced when its pane is out of sight; 0 turns it off.
+    pub notify_after: u64,
     pub shell: Option<String>,
     /// Save tabs and splits on exit and rebuild them on the next launch.
     pub restore_layout: bool,
@@ -223,7 +227,9 @@ impl Default for Config {
             border_width: 2.0,
             window_opacity: 1.0,
             window_blur: false,
-            scrollback: 2_000,
+            scrollback: 20_000,
+            command_marks: true,
+            notify_after: 10,
             shell: None,
             restore_layout: true,
             shortcuts: Action::ALL.map(Action::default_shortcut),
@@ -321,6 +327,19 @@ fn apply(
                 return Err("scrollback debe ser un entero".into());
             }
             config.scrollback = lines as usize;
+        }
+        ("terminal", "command_marks") => {
+            let Value::Flag(flag) = value else {
+                return Err("command_marks debe ser true o false".into());
+            };
+            config.command_marks = *flag;
+        }
+        ("notifications", "after") => {
+            let seconds = number(value, 0.0, 86_400.0)?;
+            if seconds.fract() != 0.0 {
+                return Err("after debe ser un número entero de segundos".into());
+            }
+            config.notify_after = seconds as u64;
         }
         ("terminal", "shell") => {
             let path = text(value)?;
@@ -439,8 +458,13 @@ width = 2
 # blur = false
 
 [terminal]
-scrollback = 2000
+scrollback = 20000
+# command_marks = true   # ganchos de zsh que marcan cada comando; solo afecta a paneles nuevos
 # shell = "/bin/zsh"   # solo afecta a paneles nuevos; se inicia con -il
+
+# Aviso cuando termina un comando largo en un panel que no estás mirando (segundos; 0 lo desactiva).
+[notifications]
+# after = 10
 
 [session]
 restore = true   # guarda pestañas y splits al salir y los recupera al abrir sin argumentos

@@ -590,6 +590,46 @@ fn main() {
             }
         }
         {
+            // El scroll repinta la vista y recorre el historial.
+            let live = workspace.tabs.selectedTabViewItem().unwrap().view(mtm).unwrap();
+            let pane = workspace::terminal_views(&live).remove(0);
+            let session = pane.session().unwrap();
+            session.write(b"clear; seq 1 300\r".to_vec());
+            wait_for(|| (session.terminal.lock().grid().history_size() > 100).then_some(()));
+            pane.displayIfNeeded();
+            assert!(!pane.needsDisplay());
+            pane.scroll_lines(40);
+            assert!(pane.needsDisplay(), "el scroll debe pedir repintado");
+            assert_eq!(session.terminal.lock().grid().display_offset(), 40);
+            pane.scroll_lines(-1000);
+            assert_eq!(session.terminal.lock().grid().display_offset(), 0);
+        }
+        {
+            // 009: a command that ends in a tab out of sight marks it; selecting the tab clears the mark.
+            workspace.tabs.selectTabViewItemAtIndex(0);
+            let other = workspace.tabs.tabViewItemAtIndex(1);
+            let pane = workspace::terminal_views(&other.view(mtm).unwrap()).remove(0);
+            let name = other.label().to_string();
+            let ended = |code| potterdeck::session::Finished {
+                command: "yarn test".into(),
+                code: Some(code),
+                duration: Duration::from_secs(3),
+            };
+            workspace::alerts::command_finished(pane.id(), &ended(1));
+            assert_eq!(other.label().to_string(), format!("🔴 {name}"));
+            workspace::alerts::command_finished(pane.id(), &ended(0));
+            assert_eq!(other.label().to_string(), format!("🟢 {name}"), "la marca se reemplaza, no se acumula");
+            assert_eq!(workspace::alerts::plain_label(&other), name);
+            let saved = workspace::snapshot::capture_from(&workspace.tabs).unwrap();
+            assert!(saved.tabs.iter().all(|tab| !tab.label.starts_with("🟢 ") && !tab.label.starts_with("🔴 ")));
+            workspace.tabs.selectTabViewItemAtIndex(1);
+            assert_eq!(other.label().to_string(), name, "seleccionar la pestaña quita la marca");
+            // The tab in front is not marked.
+            workspace::alerts::command_finished(pane.id(), &ended(1));
+            assert_eq!(other.label().to_string(), name.to_string());
+            workspace.tabs.selectTabViewItemAtIndex(0);
+        }
+        {
             // 008: a real key event reaches the program as the Kitty sequence it asked for.
             let live = workspace.tabs.selectedTabViewItem().unwrap().view(mtm).unwrap();
             let pane = workspace::terminal_views(&live).remove(0);

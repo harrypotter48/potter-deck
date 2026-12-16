@@ -52,7 +52,7 @@ fn prompt_tab_name(tab: &NSTabViewItem, mtm: MainThreadMarker) {
     alert.addButtonWithTitle(&NSString::from_str("Guardar"));
     let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancelar"));
     cancel.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-    let field = NSTextField::textFieldWithString(&tab.label(), mtm);
+    let field = NSTextField::textFieldWithString(&NSString::from_str(&super::alerts::plain_label(tab)), mtm);
     field.setEditable(true);
     field.setFrame(rect(0.0, 0.0, 260.0, 24.0));
     alert.setAccessoryView(Some(&field));

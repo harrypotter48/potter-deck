@@ -163,3 +163,59 @@ fn kitty_modes_follow_the_program_and_return_the_keyboard_to_the_shell() {
         !mode().contains(TermMode::DISAMBIGUATE_ESC_CODES)
     });
 }
+
+#[test]
+fn zsh_reports_each_command_without_touching_the_users_files() {
+    // 009 RF-1, RF-2, RF-4, RF-7, RF-8, RF-9
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    let user = tempfile::tempdir().unwrap();
+    fs::write(user.path().join(".zshenv"), "export FROM_ZSHENV=uno\n").unwrap();
+    fs::write(user.path().join(".zshrc"), "PROMPT='> '\nexport FROM_ZSHRC=dos\n").unwrap();
+    let ours = tempfile::tempdir().unwrap();
+    potterdeck::session::zsh::write_startup_files(ours.path()).unwrap();
+    let env: HashMap<String, String> = [
+        ("ZDOTDIR".to_owned(), ours.path().to_string_lossy().into_owned()),
+        (
+            potterdeck::session::zsh::USER_ZDOTDIR_ENV.to_owned(),
+            user.path().to_string_lossy().into_owned(),
+        ),
+    ]
+    .into();
+    let pane =
+        Session::spawn_program(user.path(), SIZE, potterdeck::session::login_shell(), env, || {})
+            .unwrap();
+    let finished = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&finished);
+    pane.commands.on_finish(move |command| seen.lock().unwrap().push(command));
+
+    // The user's own files load and the user gets their ZDOTDIR back.
+    let dir = user.path().canonicalize().unwrap();
+    assert!(pane.write(b"print -r -- \"$FROM_ZSHENV $FROM_ZSHRC $ZDOTDIR $HISTFILE\" > env\r".to_vec()));
+    wait_for(|| {
+        saw_file(
+            &dir.join("env"),
+            // The history stays the user's, not PotterDeck's directory.
+            &format!("uno dos {0} {0}/.zsh_history", user.path().to_str().unwrap()),
+        )
+    });
+    // The first prompt ends no command (RF-9); the print above did.
+    wait_for(|| finished.lock().unwrap().len() == 1);
+    assert_eq!(finished.lock().unwrap()[0].code, Some(0));
+
+    // A failing command reports its text, code and duration once.
+    assert!(pane.write(b"sh -c 'sleep 1; exit 3'\r".to_vec()));
+    wait_for(|| finished.lock().unwrap().len() == 2);
+    let last = pane.commands.last().unwrap();
+    assert_eq!(last.command, "sh -c 'sleep 1; exit 3'");
+    assert_eq!(last.code, Some(3));
+    assert!(last.duration >= Duration::from_secs(1), "{:?}", last.duration);
+    assert!(pane.commands.running().is_none());
+
+    // While a command runs, the pane knows which.
+    assert!(pane.write(b"sleep 2\r".to_vec()));
+    wait_for(|| pane.commands.running().as_deref() == Some("sleep 2"));
+    wait_for(|| finished.lock().unwrap().len() == 3);
+    assert_eq!(finished.lock().unwrap().len(), 3);
+}

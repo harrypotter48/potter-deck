@@ -159,14 +159,12 @@ define_class!(
             {
                 return;
             }
-            if let Some(session) = self.session() {
-                let mut delta = event.scrollingDeltaY();
-                if event.hasPreciseScrollingDeltas() {
-                    delta /= self.ivars().cell_height.get();
-                }
-                if delta != 0.0 {
-                    session.scroll(delta.signum() as i32 * delta.abs().ceil().min(20.0) as i32);
-                }
+            let mut delta = event.scrollingDeltaY();
+            if event.hasPreciseScrollingDeltas() {
+                delta /= self.ivars().cell_height.get();
+            }
+            if delta != 0.0 {
+                self.scroll_lines(delta.signum() as i32 * delta.abs().ceil().min(20.0) as i32);
             }
         }
 
@@ -300,6 +298,11 @@ impl TerminalView {
             size: Cell::new(size),
         });
         let view: Retained<Self> = unsafe { msg_send![super(view), initWithFrame: frame] };
+        if let Some(session) = view.session() {
+            session.commands.on_finish(move |finished| {
+                DispatchQueue::main().exec_async(move || crate::workspace::alerts::command_finished(id, &finished));
+            });
+        }
         VIEWS.with(|views| views.borrow_mut().insert(id, Weak::new(&*view)));
         view
     }
@@ -372,6 +375,14 @@ impl TerminalView {
         }
         self.sync_size();
         self.setNeedsDisplay(true);
+    }
+
+    /// Moves through the history and repaints: without the redraw the view only moves when new output arrives.
+    pub(crate) fn scroll_lines(&self, lines: i32) {
+        if let Some(session) = self.session() {
+            session.scroll(lines);
+            self.setNeedsDisplay(true);
+        }
     }
 
     /// Key releases and modifier changes only reach programs that asked for event types.

@@ -363,7 +363,7 @@ fn entries(origin: &TerminalView, tabs: &objc2_app_kit::NSTabView) -> Vec<Entry>
     for (index, tab) in items.iter().enumerate() {
         let number = if index < 8 { Some(index + 1) } else if index + 1 == count { Some(9) } else { None };
         list.push(Entry {
-            title: format!("Aparecer en: {}", tab.label()),
+            title: format!("Aparecer en: {}", super::alerts::plain_label(&tab)),
             hint: number.map_or_else(String::new, |n| format!("⌘{n}")),
             act: Act::GoTab(index),
         });
