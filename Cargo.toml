@@ -2,13 +2,23 @@
 name = "potterdeck"
 version = "0.1.0"
 edition = "2024"
+description = "Native macOS terminal with splits, an IDE mode (Fresh), a command palette and spells"
+license = "Apache-2.0"
+repository = "https://github.com/harrypotter48/potter-deck"
+readme = "README.md"
+keywords = ["terminal", "macos", "appkit"]
+categories = ["command-line-utilities"]
+publish = false
 
 [dependencies]
 alacritty_terminal = "0.26"
+block2 = "0.6"
 dispatch2 = "0.3"
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
+polling = "3"
 
 tempfile = "3"
 

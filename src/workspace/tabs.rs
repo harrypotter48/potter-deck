@@ -35,7 +35,7 @@ pub(crate) fn new_tab(current: &TerminalView) {
         return;
     };
     let label = format!("Terminal {}", tabs.numberOfTabViewItems() + 1);
-    let panel = slot(current.mtm(), tabs.contentRect(), current.directory());
+    let panel = slot(current.mtm(), tabs.contentRect(), &current.live_directory());
     insert_tab(&tabs, &label, &panel);
     super::snapshot::save_soon();
 }
@@ -52,7 +52,7 @@ fn prompt_tab_name(tab: &NSTabViewItem, mtm: MainThreadMarker) {
     alert.addButtonWithTitle(&NSString::from_str("Guardar"));
     let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancelar"));
     cancel.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-    let field = NSTextField::textFieldWithString(&tab.label(), mtm);
+    let field = NSTextField::textFieldWithString(&NSString::from_str(&super::alerts::plain_label(tab)), mtm);
     field.setEditable(true);
     field.setFrame(rect(0.0, 0.0, 260.0, 24.0));
     alert.setAccessoryView(Some(&field));
@@ -82,4 +82,22 @@ pub(super) fn insert_tab(tabs: &NSTabView, label: &str, view: &NSView) {
     if let Some(first) = terminal_views(view).first() {
         first.focus();
     }
+}
+
+const SPACE_PREFIX: &str = "space:";
+
+/// The `pensieve` workspace a tab belongs to; kept in the tab's identifier.
+pub(crate) fn space_of(tab: &NSTabViewItem) -> Option<String> {
+    let identifier = tab.identifier()?;
+    let text = identifier.downcast_ref::<NSString>()?.to_string();
+    text.strip_prefix(SPACE_PREFIX).map(str::to_owned)
+}
+
+pub(crate) fn set_space(tab: &NSTabViewItem, space: Option<&str>) {
+    let identifier = NSString::from_str(&match space {
+        Some(name) => format!("{SPACE_PREFIX}{name}"),
+        None => tab.label().to_string(),
+    });
+    let identifier: &AnyObject = &identifier;
+    unsafe { tab.setIdentifier(Some(identifier)) };
 }

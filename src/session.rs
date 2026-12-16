@@ -15,11 +15,42 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::tty;
 
+mod command;
 mod cwd;
 mod palette;
+mod pty;
+pub mod zsh;
 
+pub use command::{Commands, Finished};
 pub use cwd::process_directory;
 pub use palette::palette_color;
+
+/// The links on screen: which cells each covers.
+#[derive(Default)]
+pub struct Links {
+    cells: HashMap<(usize, usize), usize>,
+    urls: Vec<String>,
+}
+
+impl Links {
+    fn add(&mut self, url: String, cells: impl Iterator<Item = (usize, usize)>) {
+        let id = self.urls.len();
+        let before = self.cells.len();
+        self.cells.extend(cells.map(|cell| (cell, id)));
+        if self.cells.len() > before {
+            self.urls.push(url);
+        }
+    }
+
+    /// The link under a viewport cell, by an id that is the same for all of its cells.
+    pub fn id_at(&self, cell: Point<usize>) -> Option<usize> {
+        self.cells.get(&(cell.line, cell.column.0)).copied()
+    }
+
+    pub fn url_at(&self, cell: Point<usize>) -> Option<String> {
+        self.id_at(cell).map(|id| self.urls[id].clone())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
@@ -89,12 +120,14 @@ impl EventListener for TerminalEvents {
     }
 }
 
-type Worker = JoinHandle<(EventLoop<tty::Pty, TerminalEvents>, State)>;
+type Worker = JoinHandle<(EventLoop<pty::MarkedPty, TerminalEvents>, State)>;
 
 pub struct Session {
     pub terminal: Arc<FairMutex<Term<TerminalEvents>>>,
     pub directory: PathBuf,
     pub pid: u32,
+    /// The command the shell is running or last ran, read from its OSC 133 marks.
+    pub commands: Arc<Commands>,
     events: TerminalEvents,
     worker: Mutex<Option<Worker>>,
 }
@@ -147,10 +180,10 @@ impl Session {
         options.env.extend(env);
         let pty = tty::new(&options, size.window(), 0)?;
         let pid = pty.child().id();
-        let config = term::Config {
-            scrolling_history: crate::config::current().scrollback,
-            ..term::Config::default()
-        };
+        let commands = Arc::new(Commands::default());
+        let sink = Arc::clone(&commands);
+        let pty = pty::MarkedPty::new(pty, Arc::new(move |mark| sink.apply(mark)))?;
+        let config = term_config(crate::config::current().scrollback);
         let terminal = Arc::new(FairMutex::new(Term::new(config, &size, events.clone())));
         let io = EventLoop::new(terminal.clone(), events.clone(), pty, true, false)?;
         let _ = events.0.channel.set(io.channel());
@@ -158,6 +191,7 @@ impl Session {
             terminal,
             directory,
             pid,
+            commands,
             events,
             worker: Mutex::new(Some(io.spawn())),
         })
@@ -208,10 +242,16 @@ impl Session {
 
     /// Applies a new history length to a running session.
     pub fn set_scrollback(&self, lines: usize) {
-        self.terminal.lock().set_options(term::Config {
-            scrolling_history: lines,
-            ..term::Config::default()
-        });
+        self.terminal.lock().set_options(term_config(lines));
+    }
+
+    /// Gives the keyboard back to the shell: when the shell is the foreground process again
+    /// (the program that asked for Kitty modes ended or died), drops every pushed mode.
+    pub fn reset_keyboard_if_shell_foreground(&self) {
+        let mut term = self.terminal.lock();
+        if crate::kitty::active(*term.mode()) && cwd::shell_is_foreground(self.pid) {
+            alacritty_terminal::vte::ansi::Handler::pop_keyboard_modes(&mut *term, u16::MAX);
+        }
     }
 
     pub fn scroll(&self, lines: i32) {
@@ -226,6 +266,84 @@ impl Session {
         } else if let Some(selection) = &mut terminal.selection {
             selection.update(point, side);
         }
+    }
+
+    /// The link under a viewport cell: an OSC 8 hyperlink, or an `http(s)` URL in the text, even if it wraps.
+    pub fn link_at(&self, viewport: Point<usize>) -> Option<String> {
+        self.viewport_links().url_at(viewport)
+    }
+
+    /// Every link on screen, by the cells it covers.
+    pub fn viewport_links(&self) -> Links {
+        use alacritty_terminal::grid::Dimensions as _;
+        use alacritty_terminal::index::{Column, Line};
+        use alacritty_terminal::term::cell::Flags;
+
+        let terminal = self.terminal.lock();
+        let grid = terminal.grid();
+        let offset = grid.display_offset() as i32;
+        let rows = grid.screen_lines() as i32;
+        let last = Column(grid.columns() - 1);
+        let wraps = |line: Line| grid[line][last].flags.contains(Flags::WRAPLINE);
+        // A URL can start above the viewport or end below it.
+        let mut first = Line(-offset);
+        while first > grid.topmost_line() && wraps(first - 1) {
+            first -= 1;
+        }
+        let mut end = Line(rows - 1 - offset);
+        while end < grid.bottommost_line() && wraps(end) {
+            end += 1;
+        }
+        let mut links = Links::default();
+        let mut line = first;
+        while line <= end {
+            // One logical line: its rows joined while they wrap.
+            let mut text = Vec::new();
+            let mut cells = Vec::new();
+            let mut hyperlinks: Vec<Option<String>> = Vec::new();
+            loop {
+                for column in 0..grid.columns() {
+                    let cell = &grid[line][Column(column)];
+                    if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                        continue;
+                    }
+                    text.push(cell.c);
+                    cells.push(((line.0 + offset) as usize, column));
+                    hyperlinks.push(
+                        cell.hyperlink()
+                            .map(|link| link.uri().to_owned())
+                            .filter(|uri| crate::links::is_openable(uri)),
+                    );
+                }
+                let continues = wraps(line) && line < end;
+                line += 1;
+                if !continues {
+                    break;
+                }
+            }
+            let visible = |index: usize| cells[index].0 < rows as usize;
+            let mut index = 0;
+            while index < text.len() {
+                let Some(uri) = hyperlinks[index].clone() else {
+                    index += 1;
+                    continue;
+                };
+                let mut stop = index + 1;
+                while stop < text.len() && hyperlinks[stop].as_deref() == Some(&uri) {
+                    stop += 1;
+                }
+                links.add(uri, (index..stop).filter(|&i| visible(i)).map(|i| cells[i]));
+                index = stop;
+            }
+            for (start, stop) in crate::links::spans(&text) {
+                if (start..stop).any(|i| hyperlinks[i].is_some()) {
+                    continue;
+                }
+                let url: String = text[start..stop].iter().collect();
+                links.add(url, (start..stop).filter(|&i| visible(i)).map(|i| cells[i]));
+            }
+        }
+        links
     }
 
     pub fn selection(&self) -> Option<String> {
@@ -277,5 +395,14 @@ pub fn paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
         format!("\x1b[200~{text}\x1b[201~").into_bytes()
     } else {
         text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+    }
+}
+
+/// Engine options shared by new and reloaded sessions. Kitty keyboard stays on: it only acts when a program asks for it.
+fn term_config(scrollback: usize) -> term::Config {
+    term::Config {
+        scrolling_history: scrollback,
+        kitty_keyboard: true,
+        ..term::Config::default()
     }
 }

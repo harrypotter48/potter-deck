@@ -392,6 +392,301 @@ fn main() {
         assert!(item.keyEquivalentModifierMask().contains(NSEventModifierFlags::Option));
         potterdeck::config::set(potterdeck::config::Config::default());
         terminal_view::reload_all();
+        // 005-control: geminio, accio, portus and evanesco on the live window.
+        {
+            use potterdeck::term::{Command, Direction, Focus};
+            let run = |pane: u64, command| workspace::commands::run(pane, command);
+            let root_view = workspace.tabs.selectedTabViewItem().unwrap().view(mtm).unwrap();
+            let before = workspace::terminal_views(&root_view);
+            let origin = before[0].clone();
+            let origin_pid = origin.session().unwrap().pid;
+            // A split or tab opens where the shell is now, not where it started.
+            let moved = root.path().join("cd-target");
+            fs::create_dir(&moved).unwrap();
+            let moved = moved.canonicalize().unwrap();
+            origin.session().unwrap().write(format!("cd '{}'\n", moved.display()).into_bytes());
+            wait_for(|| (origin.live_directory().canonicalize().ok()? == moved).then_some(()));
+            let known: Vec<u64> = workspace::terminal_views(&root_view).iter().map(|pane| pane.id()).collect();
+            let newest_pane = |expected: usize| {
+                let panes = workspace::terminal_views(&root_view);
+                assert_eq!(panes.len(), expected);
+                panes.into_iter().find(|pane| !known.contains(&pane.id())).unwrap()
+            };
+            workspace::split(&origin, true); // what ⌘D calls
+            let fresh = newest_pane(known.len() + 1);
+            assert_eq!(fresh.session().unwrap().directory.canonicalize().unwrap(), moved, "⌘D");
+            workspace::close_panel(&fresh);
+            run(origin.id(), Command::Split(Direction::Down)).unwrap(); // geminio
+            let fresh = newest_pane(known.len() + 1);
+            assert_eq!(fresh.session().unwrap().directory.canonicalize().unwrap(), moved, "geminio");
+            workspace::close_panel(&fresh);
+            assert_eq!(workspace::terminal_views(&root_view).len(), known.len());
+            for (direction, expect_before) in [(Direction::Left, true), (Direction::Right, false)] {
+                let count = workspace::terminal_views(&root_view).len();
+                run(origin.id(), Command::Split(direction)).unwrap();
+                workspace.window.layoutIfNeeded();
+                let panes = workspace::terminal_views(&root_view);
+                assert_eq!(panes.len(), count + 1, "{direction:?}");
+                assert_eq!(origin.session().unwrap().pid, origin_pid);
+                let fresh = panes.iter().find(|pane| pane.id() != origin.id() && !before.iter().any(|old| old.id() == pane.id()) && pane.session().is_some()).unwrap().clone();
+                assert!(has_focus(&workspace, &fresh), "new panel takes focus");
+                let fresh_x = fresh.convertRect_toView(fresh.bounds(), None).origin.x;
+                let now_x = origin.convertRect_toView(origin.bounds(), None).origin.x;
+                assert_eq!(fresh_x < now_x, expect_before, "{direction:?}: {fresh_x} vs {now_x}");
+                // accio goes back toward the original panel, then close removes only the new one.
+                let back = if expect_before { Direction::Right } else { Direction::Left };
+                run(fresh.id(), Command::Focus(Focus::Toward(back))).unwrap();
+                assert!(has_focus(&workspace, &origin), "accio {back:?}");
+                run(fresh.id(), Command::Close).unwrap();
+                assert_eq!(workspace::terminal_views(&root_view).len(), count);
+            }
+            // The edge has no neighbour: nothing changes and it is not an error.
+            run(origin.id(), Command::Focus(Focus::Toward(Direction::Up))).unwrap();
+            let tabs_before = workspace.tabs.numberOfTabViewItems();
+            run(origin.id(), Command::NewTab).unwrap();
+            assert_eq!(workspace.tabs.numberOfTabViewItems(), tabs_before + 1);
+            assert_eq!(
+                workspace.tabs.indexOfTabViewItem(&workspace.tabs.selectedTabViewItem().unwrap()),
+                tabs_before
+            );
+            assert!(run(u64::MAX, Command::Close).is_err());
+            // pensieve: a workspace is one tab with all its splits.
+            {
+                use potterdeck::term::Space;
+                let tab_count = || workspace.tabs.numberOfTabViewItems();
+                let selected = || {
+                    workspace
+                        .tabs
+                        .indexOfTabViewItem(&workspace.tabs.selectedTabViewItem().unwrap())
+                };
+                let pane_in = |index: isize| {
+                    let tab = workspace.tabs.tabViewItemAtIndex(index);
+                    workspace::terminal_views(&tab.view(mtm).unwrap())[0].id()
+                };
+                let panes_in = |index: isize| {
+                    let tab = workspace.tabs.tabViewItemAtIndex(index);
+                    workspace::terminal_views(&tab.view(mtm).unwrap()).len()
+                };
+                let newest = tab_count() - 1;
+                let first_panes = panes_in(0);
+                // Untagged tabs have no space to save to or close.
+                assert!(run(origin.id(), Command::Space(Space::Save(None))).is_err());
+                assert!(run(origin.id(), Command::Space(Space::Close(None))).is_err());
+                run(origin.id(), Command::Space(Space::Save(Some("alfa".into())))).unwrap();
+                run(pane_in(newest), Command::Space(Space::Save(Some("beta".into())))).unwrap();
+                assert_eq!(selected(), newest);
+                // Open of an open space selects it and adds nothing.
+                let count = tab_count();
+                run(pane_in(newest), Command::Space(Space::Open("alfa".into()))).unwrap();
+                assert_eq!((tab_count(), selected()), (count, 0));
+                run(origin.id(), Command::Space(Space::Open("beta".into()))).unwrap();
+                assert_eq!((tab_count(), selected()), (count, newest));
+                // Closing another space from here keeps this tab selected.
+                run(pane_in(newest), Command::Space(Space::Close(Some("alfa".into())))).unwrap();
+                assert_eq!(tab_count(), count - 1);
+                assert_eq!(selected(), newest - 1, "still on beta");
+                // Reopening rebuilds every split in a new, selected tab.
+                run(pane_in(newest - 1), Command::Space(Space::Open("alfa".into()))).unwrap();
+                assert_eq!((tab_count(), selected()), (count, count - 1));
+                assert_eq!(panes_in(count - 1), first_panes);
+                let reopened = workspace.tabs.selectedTabViewItem().unwrap();
+                assert_eq!(reopened.label().to_string(), "alfa");
+                // Errors leave everything alone.
+                assert!(run(pane_in(0), Command::Space(Space::Close(Some("nada".into())))).is_err());
+                assert!(run(pane_in(0), Command::Space(Space::Open("nada".into()))).is_err());
+                assert!(run(pane_in(0), Command::Space(Space::Open("../x".into()))).is_err());
+                assert_eq!(tab_count(), count);
+                // Without a name, close takes the invoking tab's own space.
+                run(pane_in(count - 1), Command::Space(Space::Close(None))).unwrap();
+                assert_eq!(tab_count(), count - 1);
+            }
+            // 006: ⌘1..9 and the command palette.
+            {
+                use objc2::sel;
+                use potterdeck::term::Space;
+                use workspace::palette::testing as palette;
+                let tab_count = || workspace.tabs.numberOfTabViewItems();
+                let selected = || {
+                    workspace
+                        .tabs
+                        .indexOfTabViewItem(&workspace.tabs.selectedTabViewItem().unwrap())
+                };
+                workspace.tabs.selectTabViewItemAtIndex(0); // hidden tabs have no window
+                let alive = workspace::terminal_views(
+                    &workspace.tabs.tabViewItemAtIndex(0).view(mtm).unwrap(),
+                )[0]
+                .id();
+                for _ in 0..3 {
+                    if tab_count() < 3 {
+                        workspace.tabs.selectTabViewItemAtIndex(0);
+                        run(alive, Command::NewTab).unwrap();
+                    }
+                }
+                assert!(tab_count() >= 3, "tabs: {} selected {}", tab_count(), selected());
+                let last = tab_count() - 1;
+                palette::select_number(1);
+                assert_eq!(selected(), 0);
+                palette::select_number(3);
+                assert_eq!(selected(), 2);
+                palette::select_number(9);
+                assert_eq!(selected(), last, "⌘9 is the last tab");
+                palette::select_number(2);
+                let before = selected();
+                palette::select_number(8); // missing tab: nothing happens
+                assert_eq!(selected(), before);
+                // The palette acts on the panel that had the focus.
+                palette::select_number(1);
+                let first_tab = workspace.tabs.selectedTabViewItem().unwrap();
+                let root_view = first_tab.view(mtm).unwrap();
+                let panel = workspace::terminal_views(&root_view)[0].clone();
+                panel.focus();
+                let panes = workspace::terminal_views(&root_view).len();
+                let pids: Vec<_> = workspace::terminal_views(&root_view)
+                    .iter()
+                    .filter_map(|view| view.session().map(|session| session.pid))
+                    .collect();
+                palette::toggle(mtm);
+                assert!(palette::is_open(), "⌘⇧P opens the palette");
+                assert_eq!(palette::hint_of("Geminio · Dividir a la derecha").as_deref(), Some("⌘D"));
+                let first_label = format!("Aparecer en: {}", first_tab.label());
+                assert!(palette::titles().contains(&first_label), "{first_label}");
+                if let Some(path) = std::env::var_os("POTTERDECK_PALETTE_PNG") {
+                    let content = workspace.window.contentView().unwrap();
+                    let bounds = content.bounds();
+                    let bitmap = content.bitmapImageRepForCachingDisplayInRect(bounds).unwrap();
+                    content.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
+                    let png = unsafe {
+                        bitmap.representationUsingType_properties(
+                            NSBitmapImageFileType::PNG,
+                            &NSDictionary::new(),
+                        )
+                    }
+                    .unwrap();
+                    assert!(png.writeToFile_atomically(&NSString::from_str(&path.to_string_lossy()), true));
+                }
+                palette::search("zzzz");
+                assert!(palette::titles().is_empty());
+                assert!(palette::press(sel!(insertNewline:)));
+                assert!(palette::is_open(), "Enter without a match does nothing");
+                assert_eq!(workspace::terminal_views(&root_view).len(), panes);
+                assert!(palette::press(sel!(cancelOperation:)));
+                assert!(!palette::is_open(), "Esc closes it");
+                assert_eq!(workspace::terminal_views(&root_view).len(), panes);
+                // A saved space shows up and "der" runs the same split as ⌘D.
+                run(panel.id(), Command::Space(Space::Save(Some("paleta".into())))).unwrap();
+                palette::toggle(mtm);
+                palette::search("paleta");
+                assert_eq!(palette::titles(), vec!["Pensieve · Ir a: paleta".to_owned()]);
+                assert!(palette::press(sel!(cancelOperation:)));
+                palette::toggle(mtm);
+                palette::search("der");
+                assert_eq!(palette::titles()[0], "Geminio · Dividir a la derecha");
+                assert!(palette::press(sel!(insertNewline:)));
+                assert!(!palette::is_open());
+                assert_eq!(workspace::terminal_views(&root_view).len(), panes + 1);
+                for (view, pid) in workspace::terminal_views(&root_view).iter().zip(&pids) {
+                    assert_eq!(view.session().map(|session| session.pid), Some(*pid));
+                }
+            }
+        }
+        {
+            // El scroll repinta la vista y recorre el historial.
+            let live = workspace.tabs.selectedTabViewItem().unwrap().view(mtm).unwrap();
+            let pane = workspace::terminal_views(&live).remove(0);
+            let session = pane.session().unwrap();
+            session.write(b"clear; seq 1 300\r".to_vec());
+            wait_for(|| (session.terminal.lock().grid().history_size() > 100).then_some(()));
+            pane.displayIfNeeded();
+            assert!(!pane.needsDisplay());
+            pane.scroll_lines(40);
+            assert!(pane.needsDisplay(), "el scroll debe pedir repintado");
+            assert_eq!(session.terminal.lock().grid().display_offset(), 40);
+            pane.scroll_lines(-1000);
+            assert_eq!(session.terminal.lock().grid().display_offset(), 0);
+        }
+        {
+            // 009: a command that ends in a tab out of sight marks it; selecting the tab clears the mark.
+            workspace.tabs.selectTabViewItemAtIndex(0);
+            let other = workspace.tabs.tabViewItemAtIndex(1);
+            let pane = workspace::terminal_views(&other.view(mtm).unwrap()).remove(0);
+            let name = other.label().to_string();
+            let ended = |code| potterdeck::session::Finished {
+                command: "yarn test".into(),
+                code: Some(code),
+                duration: Duration::from_secs(3),
+            };
+            workspace::alerts::command_finished(pane.id(), &ended(1));
+            assert_eq!(other.label().to_string(), format!("🔴 {name}"));
+            workspace::alerts::command_finished(pane.id(), &ended(0));
+            assert_eq!(other.label().to_string(), format!("🟢 {name}"), "la marca se reemplaza, no se acumula");
+            assert_eq!(workspace::alerts::plain_label(&other), name);
+            let saved = workspace::snapshot::capture_from(&workspace.tabs).unwrap();
+            assert!(saved.tabs.iter().all(|tab| !tab.label.starts_with("🟢 ") && !tab.label.starts_with("🔴 ")));
+            workspace.tabs.selectTabViewItemAtIndex(1);
+            assert_eq!(other.label().to_string(), name, "seleccionar la pestaña quita la marca");
+            // The tab in front is not marked.
+            workspace::alerts::command_finished(pane.id(), &ended(1));
+            assert_eq!(other.label().to_string(), name.to_string());
+            workspace.tabs.selectTabViewItemAtIndex(0);
+        }
+        {
+            // 008: a real key event reaches the program as the Kitty sequence it asked for.
+            let live = workspace.tabs.selectedTabViewItem().unwrap().view(mtm).unwrap();
+            let pane = workspace::terminal_views(&live).remove(0);
+            let session = pane.session().unwrap();
+            let out = tempfile::tempdir().unwrap();
+            let file = out.path().join("keys");
+            session.write(
+                format!(
+                    "stty raw -echo; printf '\\e[>1u'; dd bs=1 count=15 2>/dev/null | od -c > '{}'; stty sane\r",
+                    file.display()
+                )
+                .into_bytes(),
+            );
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < deadline && !session.terminal.lock().mode().contains(alacritty_terminal::term::TermMode::DISAMBIGUATE_ESC_CODES) {
+                thread::sleep(Duration::from_millis(20));
+            }
+            if !session.terminal.lock().mode().contains(alacritty_terminal::term::TermMode::DISAMBIGUATE_ESC_CODES) {
+                let term = session.terminal.lock();
+                let text: String = (0..term.screen_lines()).map(|l| (0..term.columns()).map(|c| term.grid()[Point::new(alacritty_terminal::index::Line(l as i32), Column(c))].c).collect::<String>().trim_end().to_owned() + "\n").collect();
+                panic!("sin modo; pantalla:\n{text}");
+            }
+            let key = |flags: NSEventModifierFlags| {
+                NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                    NSEventType::KeyDown, NSPoint::new(0.0, 0.0), flags, 0.0, workspace.window.windowNumber(), None,
+                    &NSString::from_str("\r"), &NSString::from_str("\r"), false, 36,
+                ).unwrap()
+            };
+            pane.keyDown(&key(NSEventModifierFlags::Shift));
+            pane.keyDown(&key(NSEventModifierFlags::Control));
+            pane.keyDown(&key(NSEventModifierFlags::empty()));
+            let seen = wait_for(|| fs::read_to_string(&file).ok().filter(|text| text.contains('\n') && text.len() > 20));
+            let bytes: String = seen.lines().map(|line| line.split_whitespace().skip(1).collect::<Vec<_>>().join(" ")).filter(|line| !line.is_empty() && !line.chars().all(|c| c.is_ascii_digit())).collect::<Vec<_>>().join(" ");
+            assert_eq!(bytes, "033 [ 1 3 ; 2 u 033 [ 1 3 ; 5 u \\r", "teclas reales: {seen}");
+        }
+        {
+            // 007: opacity and blur reach the real window and views.
+            let blur_views = || {
+                let content = workspace.window.contentView().unwrap();
+                let frame = unsafe { content.superview() }.unwrap();
+                frame.subviews().iter().filter(|view| objc2_app_kit::NSUserInterfaceItemIdentification::identifier(&**view).is_some_and(|id| id.to_string() == "potterdeck-blur")).count()
+            };
+            let mut translucent = potterdeck::config::Config::default();
+            translucent.window_opacity = 0.8;
+            translucent.window_blur = true;
+            potterdeck::config::set(translucent);
+            workspace::apply_window_style(&workspace.window);
+            workspace::apply_window_style(&workspace.window);
+            assert!(!workspace.window.isOpaque());
+            assert_eq!(blur_views(), 1, "el desenfoque no se duplica");
+            assert!(!workspace::terminal_views(&root_view)[0].isOpaque());
+            potterdeck::config::set(potterdeck::config::Config::default());
+            workspace::apply_window_style(&workspace.window);
+            assert!(workspace.window.isOpaque());
+            assert_eq!(blur_views(), 0);
+            assert!(workspace::terminal_views(&root_view)[0].isOpaque());
+        }
         workspace.window.orderOut(None);
         println!(
             "AppKit: cuatro splits, portapapeles, redimensionado, cierre de paneles y renombrado verificados."

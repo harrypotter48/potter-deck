@@ -1,4 +1,5 @@
 //! User configuration: defaults, validation, `config.toml` location and the live copy.
+mod themes;
 mod toml;
 
 use std::collections::HashMap;
@@ -12,6 +13,8 @@ use std::time::SystemTime;
 
 use alacritty_terminal::vte::ansi::Rgb;
 use toml::{Entry, Value};
+
+pub use themes::{THEMES, Theme, find as find_theme, with_theme};
 
 const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
     Rgb { r, g, b }
@@ -47,10 +50,11 @@ pub enum Action {
     SplitDown,
     NextPanel,
     PreviousPanel,
+    Palette,
 }
 
 impl Action {
-    pub const ALL: [Action; 8] = [
+    pub const ALL: [Action; 9] = [
         Action::NewTab,
         Action::RenameTab,
         Action::ClosePanel,
@@ -59,6 +63,7 @@ impl Action {
         Action::SplitDown,
         Action::NextPanel,
         Action::PreviousPanel,
+        Action::Palette,
     ];
 
     pub fn name(self) -> &'static str {
@@ -71,6 +76,7 @@ impl Action {
             Action::SplitDown => "split_down",
             Action::NextPanel => "next_panel",
             Action::PreviousPanel => "previous_panel",
+            Action::Palette => "palette",
         }
     }
 
@@ -84,6 +90,7 @@ impl Action {
             Action::SplitDown => ('d', true),
             Action::NextPanel => (']', false),
             Action::PreviousPanel => ('[', false),
+            Action::Palette => ('p', true),
         };
         Shortcut {
             key,
@@ -139,7 +146,25 @@ impl Shortcut {
 
     fn is_reserved(self) -> bool {
         let plain = !self.shift && !self.option && !self.control;
-        plain && matches!(self.key, 'c' | 'v' | 'q')
+        plain && (matches!(self.key, 'c' | 'v' | 'q') || self.is_tab_number())
+    }
+
+    /// `⌘1` to `⌘9` always select tabs.
+    pub fn is_tab_number(self) -> bool {
+        !self.shift && !self.option && !self.control && matches!(self.key, '1'..='9')
+    }
+
+    /// The macOS way of writing it, for example `⇧⌘D`.
+    pub fn symbols(self) -> String {
+        let mut text = String::new();
+        for (on, symbol) in [(self.control, '⌃'), (self.option, '⌥'), (self.shift, '⇧')] {
+            if on {
+                text.push(symbol);
+            }
+        }
+        text.push('⌘');
+        text.push(self.key.to_ascii_uppercase());
+        text
     }
 }
 
@@ -176,11 +201,21 @@ pub struct Config {
     pub ansi: [Rgb; 16],
     pub border_color: Rgb,
     pub border_width: f64,
+    /// Named theme in force; it replaces `[colors]` and the border color.
+    pub theme: Option<String>,
+    /// Opacity of the default background, from 0.2 to 1.0.
+    pub window_opacity: f64,
+    /// Blur what is behind the window (only visible when `window_opacity < 1`).
+    pub window_blur: bool,
     pub scrollback: usize,
+    /// Hooks in new `zsh` panes that report where each command starts and ends (OSC 133).
+    pub command_marks: bool,
+    /// Seconds a command must take before its end is announced when its pane is out of sight; 0 turns it off.
+    pub notify_after: u64,
     pub shell: Option<String>,
     /// Save tabs and splits on exit and rebuild them on the next launch.
     pub restore_layout: bool,
-    shortcuts: [Shortcut; 8],
+    shortcuts: [Shortcut; 9],
 }
 
 impl Default for Config {
@@ -195,7 +230,12 @@ impl Default for Config {
             ansi: ANSI,
             border_color: rgb(143, 206, 255),
             border_width: 2.0,
-            scrollback: 2_000,
+            theme: None,
+            window_opacity: 1.0,
+            window_blur: false,
+            scrollback: 20_000,
+            command_marks: true,
+            notify_after: 10,
             shell: None,
             restore_layout: true,
             shortcuts: Action::ALL.map(Action::default_shortcut),
@@ -226,6 +266,17 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
         }
     }
     resolve_shortcuts(&mut config, keys, &mut warnings);
+    if let Some(theme) = config.theme.as_deref().and_then(find_theme) {
+        config.foreground = theme.foreground;
+        config.background = theme.background;
+        config.cursor = theme.cursor;
+        config.selection = theme.selection;
+        config.border_color = theme.border;
+        config.ansi = theme.ansi;
+    }
+    if config.window_blur && config.window_opacity >= 1.0 {
+        warnings.push("[window] blur no se nota con opacity = 1.0; baja opacity para verlo".into());
+    }
     warnings.sort_by_key(|warning| {
         warning
             .strip_prefix("línea ")
@@ -275,14 +326,42 @@ fn apply(
             }
             config.ansi = ansi;
         }
+        ("theme", "name") => {
+            let name = text(value)?;
+            if find_theme(&name).is_none() {
+                let names: Vec<_> = THEMES.iter().map(|theme| theme.name).collect();
+                return Err(format!("tema «{name}» desconocido; los hay: {}", names.join(", ")));
+            }
+            config.theme = Some(name.trim().to_lowercase());
+        }
         ("border", "color") => config.border_color = color(value)?,
         ("border", "width") => config.border_width = number(value, 0.0, 10.0)?,
+        ("window", "opacity") => config.window_opacity = number(value, 0.2, 1.0)?,
+        ("window", "blur") => {
+            let Value::Flag(flag) = value else {
+                return Err("blur debe ser true o false".into());
+            };
+            config.window_blur = *flag;
+        }
         ("terminal", "scrollback") => {
             let lines = number(value, 0.0, 100_000.0)?;
             if lines.fract() != 0.0 {
                 return Err("scrollback debe ser un entero".into());
             }
             config.scrollback = lines as usize;
+        }
+        ("terminal", "command_marks") => {
+            let Value::Flag(flag) = value else {
+                return Err("command_marks debe ser true o false".into());
+            };
+            config.command_marks = *flag;
+        }
+        ("notifications", "after") => {
+            let seconds = number(value, 0.0, 86_400.0)?;
+            if seconds.fract() != 0.0 {
+                return Err("after debe ser un número entero de segundos".into());
+            }
+            config.notify_after = seconds as u64;
         }
         ("terminal", "shell") => {
             let path = text(value)?;
@@ -302,7 +381,7 @@ fn apply(
                 .ok_or_else(|| format!("acción desconocida «{name}»"))?;
             let shortcut = Shortcut::parse(&text(value)?)?;
             if shortcut.is_reserved() {
-                return Err(format!("{shortcut} está reservado para copiar, pegar o salir"));
+                return Err(format!("{shortcut} está reservado para copiar, pegar, salir o ir a una pestaña"));
             }
             keys.insert(action, (shortcut, entry.line));
         }
@@ -391,18 +470,33 @@ ansi = [
   "#9ec0ff", "#dab3f9", "#9ddfe2", "#f4f7fb",
 ]
 
+# Tema con nombre (gryffindor, slytherin, ravenclaw, hufflepuff, azkaban, patronus).
+# Con tema, sustituye a [colors] y al color de [border]; quita la línea para volver a tus colores.
+[theme]
+# name = "gryffindor"
+
 [border]
 color = "#8fceff"
 width = 2
 
+# Transparencia del fondo (0.2 a 1.0) y desenfoque de lo que hay detrás.
+[window]
+# opacity = 1.0
+# blur = false
+
 [terminal]
-scrollback = 2000
+scrollback = 20000
+# command_marks = true   # ganchos de zsh que marcan cada comando; solo afecta a paneles nuevos
 # shell = "/bin/zsh"   # solo afecta a paneles nuevos; se inicia con -il
+
+# Aviso cuando termina un comando largo en un panel que no estás mirando (segundos; 0 lo desactiva).
+[notifications]
+# after = 10
 
 [session]
 restore = true   # guarda pestañas y splits al salir y los recupera al abrir sin argumentos
 
-# Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V y ⌘Q están reservados.
+# Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V, ⌘Q y ⌘1 a ⌘9 están reservados.
 [keys]
 new_tab = "cmd+t"
 rename_tab = "cmd+shift+r"
@@ -412,6 +506,7 @@ split_right = "cmd+d"
 split_down = "cmd+shift+d"
 next_panel = "cmd+]"
 previous_panel = "cmd+["
+palette = "cmd+shift+p"
 "##;
 
 static LIVE: OnceLock<RwLock<Arc<Config>>> = OnceLock::new();
@@ -483,6 +578,13 @@ pub fn load() -> (Config, Vec<String>) {
 /// Last modification time, or `None` while the file does not exist.
 pub fn modified() -> Option<SystemTime> {
     fs::metadata(path().ok()?).and_then(|meta| meta.modified()).ok()
+}
+
+/// Sets `[theme] name` in `config.toml` (or removes it with `None`); the file watcher applies it.
+pub fn save_theme(name: Option<&str>) -> io::Result<()> {
+    let path = ensure_default_file()?;
+    let text = fs::read_to_string(&path)?;
+    fs::write(&path, with_theme(&text, name))
 }
 
 /// Creates the default file if absent and never overwrites an existing one.

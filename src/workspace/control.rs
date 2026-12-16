@@ -1,5 +1,5 @@
 //! Bridge local CLI requests onto the AppKit main thread.
-use potterdeck::term::Control;
+use potterdeck::term::{Control, Request};
 use std::collections::HashMap;
 use std::io;
 use std::rc::Rc;
@@ -13,7 +13,10 @@ pub(super) fn attach() -> io::Result<Rc<Control>> {
     let control = Rc::new(Control::new(&std::env::current_exe()?, |request| {
         let (reply, response) = std::sync::mpsc::sync_channel(1);
         dispatch2::DispatchQueue::main().exec_async(move || {
-            let _ = reply.send(crate::ide::open(request));
+            let _ = reply.send(match request {
+                Request::Open(request) => crate::ide::open(request),
+                Request::Command { pane, command } => super::commands::run(pane, command),
+            });
         });
         response
             .recv_timeout(Duration::from_secs(4))
@@ -37,6 +40,6 @@ pub(crate) fn shell_env(pane: u64) -> io::Result<HashMap<String, String>> {
             .borrow()
             .upgrade()
             .ok_or_else(|| io::Error::other("El canal de PotterDeck no está disponible."))?;
-        Ok(control.shell_env(pane)?.into())
+        Ok(control.shell_env(pane)?.into_iter().collect())
     })
 }

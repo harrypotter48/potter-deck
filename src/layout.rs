@@ -22,6 +22,8 @@ pub enum Node {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tab {
     pub label: String,
+    /// The named workspace (`pensieve`) this tab belongs to, if any.
+    pub space: Option<String>,
     pub root: Node,
 }
 
@@ -41,6 +43,9 @@ impl Saved {
         let mut out = format!("{HEADER}\nselected {}\n", self.selected);
         for tab in &self.tabs {
             out.push_str(&format!("tab {}\n", tab.label.replace('\n', " ")));
+            if let Some(space) = tab.space.as_deref().filter(|name| valid_space_name(name)) {
+                out.push_str(&format!("space {space}\n"));
+            }
             write_node(&tab.root, &mut out);
         }
         out
@@ -59,7 +64,15 @@ impl Saved {
             if label.is_empty() {
                 return None;
             }
-            tabs.push(Tab { label, root: read_node(&mut lines, 0)? });
+            let space = match lines.peek().and_then(|line| line.strip_prefix("space ")) {
+                Some(name) if valid_space_name(name) => Some(name.to_owned()),
+                Some(_) => return None,
+                None => None,
+            };
+            if space.is_some() {
+                lines.next();
+            }
+            tabs.push(Tab { label, space, root: read_node(&mut lines, 0)? });
         }
         (!tabs.is_empty() && selected < tabs.len()).then_some(Self { selected, tabs })
     }
@@ -124,4 +137,77 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     let temporary = path.with_extension("txt.tmp");
     fs::write(&temporary, text)?;
     fs::rename(&temporary, path)
+}
+
+/// Words that are `pensieve` subcommands cannot name a workspace.
+const RESERVED: [&str; 4] = ["save", "list", "close", "forget"];
+
+/// Letters, digits, `-` and `_`, up to 40, so a name can never leave `workspaces/`.
+pub fn valid_space_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && !RESERVED.contains(&name)
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn spaces_directory() -> Option<PathBuf> {
+    Some(path()?.parent()?.join("workspaces"))
+}
+
+pub fn check_space_name(name: &str) -> Result<(), String> {
+    if valid_space_name(name) {
+        return Ok(());
+    }
+    Err(format!(
+        "«{name}» no sirve de nombre: usa letras, números, - o _ (hasta 40) y evita save, list, close y forget."
+    ))
+}
+
+fn space_path(name: &str) -> Result<PathBuf, String> {
+    check_space_name(name)?;
+    Ok(spaces_directory().ok_or("No encuentro dónde guardar los espacios.")?.join(format!("{name}.txt")))
+}
+
+/// Stores one tab as the workspace `name`. Returns whether it replaced an older one.
+pub fn save_space(name: &str, tab: &Tab) -> Result<bool, String> {
+    let path = space_path(name)?;
+    let replaced = path.exists();
+    let tab = Tab { space: Some(name.to_owned()), ..tab.clone() };
+    let saved = Saved { selected: 0, tabs: vec![tab] };
+    write_atomic(&path, &saved.to_text()).map_err(|error| error.to_string())?;
+    Ok(replaced)
+}
+
+pub fn load_space(name: &str) -> Result<Tab, String> {
+    let path = space_path(name)?;
+    let text = fs::read_to_string(&path).map_err(|_| format!("No existe el espacio «{name}». Mira `pensieve list`."))?;
+    match Saved::parse(&text) {
+        Some(Saved { mut tabs, .. }) if tabs.len() == 1 => {
+            let mut tab = tabs.remove(0);
+            tab.space = Some(name.to_owned());
+            Ok(tab)
+        }
+        _ => Err(format!("El espacio «{name}» está dañado: {}", path.display())),
+    }
+}
+
+/// Saved workspace names, sorted.
+pub fn list_spaces() -> Vec<String> {
+    let Some(directory) = spaces_directory() else { return Vec::new() };
+    let mut names: Vec<String> = fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            (path.extension()? == "txt").then_some(path)?.file_stem()?.to_str().map(str::to_owned)
+        })
+        .filter(|name| valid_space_name(name))
+        .collect();
+    names.sort();
+    names
+}
+
+pub fn forget_space(name: &str) -> Result<(), String> {
+    fs::remove_file(space_path(name)?).map_err(|_| format!("No existe el espacio «{name}»."))
 }

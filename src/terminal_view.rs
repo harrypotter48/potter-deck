@@ -17,6 +17,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use potterdeck::config;
 use potterdeck::session::{Session, Size, login_shell};
 
+use potterdeck::kitty::{self, Encoded, Phase};
 #[path = "terminal_view/keyboard.rs"]
 mod keyboard;
 #[path = "terminal_view/pointer.rs"]
@@ -40,6 +41,9 @@ pub(crate) struct PaneState {
     cell_width: Cell<f64>,
     cell_height: Cell<f64>,
     size: Cell<Size>,
+    /// The cell under the mouse, to underline the link there while `⌘` is held.
+    hover: Cell<Option<(usize, usize)>>,
+    hand: Cell<bool>,
 }
 
 impl Drop for PaneState {
@@ -79,15 +83,45 @@ define_class!(
             self.sync_size();
         }
 
+        #[unsafe(method(isOpaque))]
+        fn is_opaque(&self) -> bool {
+            config::current().window_opacity >= 1.0
+        }
+
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             self.draw_contents();
         }
 
+        #[unsafe(method(keyUp:))]
+        fn key_up(&self, event: &NSEvent) {
+            self.send_kitty(event, Phase::Release);
+        }
+
+        #[unsafe(method(flagsChanged:))]
+        fn flags_changed(&self, event: &NSEvent) {
+            self.refresh_link_hint();
+            if let Some(phase) = keyboard::modifier_phase(event) {
+                self.send_kitty(event, phase);
+            }
+        }
+
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
             let Some(session) = self.session() else { return };
+            session.reset_keyboard_if_shell_foreground();
             let mode = *session.terminal.lock().mode();
+            let phase = if event.isARepeat() { Phase::Repeat } else { Phase::Press };
+            if kitty::active(mode) {
+                match keyboard::kitty_bytes(event, phase, mode) {
+                    Encoded::Send(bytes) => {
+                        session.write(bytes);
+                        return;
+                    }
+                    Encoded::Nothing => return,
+                    Encoded::Classic => {}
+                }
+            }
             if let Some(bytes) = keyboard::key_bytes(event, mode) {
                 {
                     let mut term = session.terminal.lock();
@@ -102,6 +136,7 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             self.focus();
+            if self.open_link(event) { return; }
             if self.report_editor_mouse(event, 0, 'M') { return; }
             let kind = match event.clickCount() {
                 1 => SelectionType::Simple,
@@ -117,6 +152,22 @@ define_class!(
             self.select(event, None);
         }
 
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.track_hover(Some(event));
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.track_hover(None);
+        }
+
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
+            self.install_tracking_area();
+        }
+
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
             self.report_editor_mouse(event, 0, 'm');
@@ -129,14 +180,12 @@ define_class!(
             {
                 return;
             }
-            if let Some(session) = self.session() {
-                let mut delta = event.scrollingDeltaY();
-                if event.hasPreciseScrollingDeltas() {
-                    delta /= self.ivars().cell_height.get();
-                }
-                if delta != 0.0 {
-                    session.scroll(delta.signum() as i32 * delta.abs().ceil().min(20.0) as i32);
-                }
+            let mut delta = event.scrollingDeltaY();
+            if event.hasPreciseScrollingDeltas() {
+                delta /= self.ivars().cell_height.get();
+            }
+            if delta != 0.0 {
+                self.scroll_lines(delta.signum() as i32 * delta.abs().ceil().min(20.0) as i32);
             }
         }
 
@@ -268,8 +317,15 @@ impl TerminalView {
             cell_width: Cell::new(cell_width),
             cell_height: Cell::new(cell_height),
             size: Cell::new(size),
+            hover: Cell::new(None),
+            hand: Cell::new(false),
         });
         let view: Retained<Self> = unsafe { msg_send![super(view), initWithFrame: frame] };
+        if let Some(session) = view.session() {
+            session.commands.on_finish(move |finished| {
+                DispatchQueue::main().exec_async(move || crate::workspace::alerts::command_finished(id, &finished));
+            });
+        }
         VIEWS.with(|views| views.borrow_mut().insert(id, Weak::new(&*view)));
         view
     }
@@ -282,9 +338,10 @@ impl TerminalView {
         self.ivars().session.as_ref().ok()
     }
 
-    pub(crate) fn directory(&self) -> &Path {
+    /// Where this shell is now; new panels and tabs start there.
+    pub(crate) fn live_directory(&self) -> PathBuf {
         self.session()
-            .map_or(&self.ivars().directory, |session| &session.directory)
+            .map_or_else(|| self.ivars().directory.clone(), Session::current_directory)
     }
 
     pub(crate) fn focus(&self) {
@@ -343,6 +400,25 @@ impl TerminalView {
         self.setNeedsDisplay(true);
     }
 
+    /// Moves through the history and repaints: without the redraw the view only moves when new output arrives.
+    pub(crate) fn scroll_lines(&self, lines: i32) {
+        if let Some(session) = self.session() {
+            session.scroll(lines);
+            self.setNeedsDisplay(true);
+        }
+    }
+
+    /// Key releases and modifier changes only reach programs that asked for event types.
+    fn send_kitty(&self, event: &NSEvent, phase: Phase) {
+        let Some(session) = self.session() else { return };
+        let mode = *session.terminal.lock().mode();
+        if kitty::active(mode)
+            && let Encoded::Send(bytes) = keyboard::kitty_bytes(event, phase, mode)
+        {
+            session.write(bytes);
+        }
+    }
+
     fn sync_size(&self) {
         let state = self.ivars();
         let size = terminal_size(
@@ -360,6 +436,10 @@ impl TerminalView {
 }
 
 /// Applies the live configuration to every terminal view, including hidden ones.
+pub(crate) fn find(id: u64) -> Option<Retained<TerminalView>> {
+    VIEWS.with(|views| views.borrow().get(&id).and_then(Weak::load))
+}
+
 pub(crate) fn reload_all() {
     let views: Vec<_> = VIEWS.with(|views| views.borrow().values().filter_map(Weak::load).collect());
     for view in views {

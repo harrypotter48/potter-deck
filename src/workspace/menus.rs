@@ -30,8 +30,20 @@ pub(crate) fn build_menus(app: &NSApplication, mtm: MainThreadMarker) {
             Action::SplitDown => ("Dividir hacia abajo", sel!(potterSplitDown:)),
             Action::NextPanel => ("Ir al siguiente panel", sel!(potterNextPanel:)),
             Action::PreviousPanel => ("Ir al panel anterior", sel!(potterPreviousPanel:)),
+            Action::Palette => ("Paleta de comandos", sel!(potterPalette:)),
         };
-        add(&panels, title, selector, config.shortcut(action));
+        let item = add(&panels, title, selector, config.shortcut(action));
+        if action == Action::Palette {
+            target_delegate(&item);
+        }
+    }
+    let tabs = menu(&main, "Pestañas", mtm);
+    for number in 1..=9u8 {
+        let title = if number == 9 { "Última pestaña".to_owned() } else { format!("Ir a la pestaña {number}") };
+        let key = char::from(b'0' + number);
+        let item = add(&tabs, &title, sel!(potterSelectTab:), fixed(key));
+        item.setTag(isize::from(number));
+        target_delegate(&item);
     }
     app.setMainMenu(Some(&main));
 }
@@ -45,7 +57,14 @@ fn menu(main: &NSMenu, title: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu
 }
 
-fn add(menu: &NSMenu, title: &str, action: Sel, shortcut: Shortcut) {
+/// Routes the item to the app delegate so it works whichever view has the focus.
+fn target_delegate(item: &NSMenuItem) {
+    if let Some(delegate) = super::DELEGATE.with(|slot| slot.get().cloned()) {
+        unsafe { item.setTarget(Some(&*delegate)) };
+    }
+}
+
+fn add(menu: &NSMenu, title: &str, action: Sel, shortcut: Shortcut) -> Retained<NSMenuItem> {
     let item = unsafe {
         menu.addItemWithTitle_action_keyEquivalent(
             &NSString::from_str(title),
@@ -64,4 +83,5 @@ fn add(menu: &NSMenu, title: &str, action: Sel, shortcut: Shortcut) {
         }
     }
     item.setKeyEquivalentModifierMask(mask);
+    item
 }
