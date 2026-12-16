@@ -272,3 +272,8 @@ pub(crate) fn apply_window_style(window: &NSWindow) {
         view.removeFromSuperview();
     }
 }
+
+/// Shows a system notification (used by the background update check).
+pub(crate) fn announce(message: &str) {
+    notify::post("PotterDeck", message);
+}

@@ -54,6 +54,9 @@ fn command_name() -> Option<OsString> {
         .map(OsStr::to_owned)
 }
 
+/// Versión de `Cargo.toml`; el `Info.plist` de la app lleva la misma.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 const USAGE: &str = "Ese hechizo no existe. Prueba `hechizos` para ver el grimorio.";
 
 pub fn run_command(args: &[OsString]) -> Result<(), String> {
@@ -66,6 +69,11 @@ pub fn run_command(args: &[OsString]) -> Result<(), String> {
             print!("{GRIMORIO}");
             Ok(())
         }
+        ("term", ["version" | "--version"]) => {
+            println!("potterdeck {VERSION}");
+            Ok(())
+        }
+        ("term", ["update", rest @ ..]) => crate::update::run(rest),
         ("revelio", []) => config_command(&["check"]),
         ("reparo", rest) | ("term", ["config", rest @ ..]) => config_command(rest),
         ("alohamora", [_]) => open_path(&args[0]),

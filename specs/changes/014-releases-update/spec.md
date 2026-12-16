@@ -19,7 +19,7 @@
 ### Publicar
 
 - RF-1: `release-please` (tipo `rust`, etiquetas `vX.Y.Z`, sin componente en la etiqueta) mantiene la versión de `Cargo.toml` y `CHANGELOG.md` a partir de los mensajes de commit convencionales.
-- RF-2: AL crearse una release, un flujo de GitHub Actions en `macos-14` compila `cargo build --release --locked`, empaqueta `PotterDeck.app` con la misma estructura y `Info.plist` que `scripts/install-local.sh` (con la versión de `Cargo.toml`), firma ad-hoc, comprime `PotterDeck-X.Y.Z-aarch64-apple-darwin.zip` y sube el zip y su `.sha256` a la release.
+- RF-2: AL crearse una release, un flujo de GitHub Actions en `macos-latest` (Apple Silicon) compila `cargo build --release --locked`, empaqueta `PotterDeck.app` con la misma estructura y `Info.plist` que `scripts/install-local.sh` (con la versión de `Cargo.toml`), firma ad-hoc, comprime `PotterDeck-X.Y.Z-aarch64-apple-darwin.zip` y sube el zip y su `.sha256` a la release.
 - RF-3: `scripts/install-local.sh` y el flujo comparten un único script de empaquetado, de modo que la app local y la publicada son idénticas salvo la versión.
 
 ### Saber la versión

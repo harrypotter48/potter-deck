@@ -39,6 +39,7 @@ enum Act {
     ReturnFromIde,
     OpenConfig,
     Theme(Option<&'static str>),
+    Update,
     GoTab(usize),
     Space(String),
 }
@@ -369,6 +370,14 @@ fn entries(origin: &TerminalView, tabs: &objc2_app_kit::NSTabView) -> Vec<Entry>
     if config.theme.is_some() {
         list.push(action("Aspecto · Quitar el tema (volver a mis colores)", Act::Theme(None), None));
     }
+    if config.update_mode != potterdeck::update::Mode::Off {
+        let newer = potterdeck::update::load_state().available.filter(|latest| {
+            potterdeck::update::parse_version(latest) > potterdeck::update::parse_version(potterdeck::term::VERSION)
+        });
+        if let Some(latest) = newer {
+            list.push(action(&format!("Episkey · Actualizar PotterDeck a {latest}"), Act::Update, None));
+        }
+    }
     let items = tabs.tabViewItems();
     let count = items.len();
     for (index, tab) in items.iter().enumerate() {
@@ -401,6 +410,21 @@ fn execute(act: Act, pane: u64) -> Result<(), String> {
             crate::ide::open(OpenRequest { pane, target: OpenTarget::File { path, line: None } })
         }
         Act::Theme(name) => config::save_theme(name).map_err(|error| error.to_string()),
+        Act::Update => {
+            // Descarga y verifica en segundo plano; el resultado llega como notificación.
+            std::thread::spawn(|| {
+                let result = potterdeck::update::installed_app().and_then(|app| {
+                    potterdeck::update::install(&potterdeck::update::Source::official(), potterdeck::term::VERSION, &app)
+                });
+                let message = match result {
+                    Ok(potterdeck::update::Check::Newer(version)) => format!("Actualizado a {version}. Reinicia PotterDeck para usarla."),
+                    Ok(potterdeck::update::Check::UpToDate) => "PotterDeck ya está al día.".to_owned(),
+                    Err(error) => format!("No se pudo actualizar: {error}"),
+                };
+                dispatch2::DispatchQueue::main().exec_async(move || crate::workspace::announce(&message));
+            });
+            Ok(())
+        }
         Act::GoTab(index) => {
             let tabs = running_tabs().ok_or("La ventana de PotterDeck no está disponible.")?;
             tabs.selectTabViewItemAtIndex(isize::try_from(index).unwrap_or(0));
