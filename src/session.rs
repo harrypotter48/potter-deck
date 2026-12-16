@@ -25,6 +25,33 @@ pub use command::{Commands, Finished};
 pub use cwd::process_directory;
 pub use palette::palette_color;
 
+/// The links on screen: which cells each covers.
+#[derive(Default)]
+pub struct Links {
+    cells: HashMap<(usize, usize), usize>,
+    urls: Vec<String>,
+}
+
+impl Links {
+    fn add(&mut self, url: String, cells: impl Iterator<Item = (usize, usize)>) {
+        let id = self.urls.len();
+        let before = self.cells.len();
+        self.cells.extend(cells.map(|cell| (cell, id)));
+        if self.cells.len() > before {
+            self.urls.push(url);
+        }
+    }
+
+    /// The link under a viewport cell, by an id that is the same for all of its cells.
+    pub fn id_at(&self, cell: Point<usize>) -> Option<usize> {
+        self.cells.get(&(cell.line, cell.column.0)).copied()
+    }
+
+    pub fn url_at(&self, cell: Point<usize>) -> Option<String> {
+        self.id_at(cell).map(|id| self.urls[id].clone())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
     pub columns: u16,
@@ -239,6 +266,84 @@ impl Session {
         } else if let Some(selection) = &mut terminal.selection {
             selection.update(point, side);
         }
+    }
+
+    /// The link under a viewport cell: an OSC 8 hyperlink, or an `http(s)` URL in the text, even if it wraps.
+    pub fn link_at(&self, viewport: Point<usize>) -> Option<String> {
+        self.viewport_links().url_at(viewport)
+    }
+
+    /// Every link on screen, by the cells it covers.
+    pub fn viewport_links(&self) -> Links {
+        use alacritty_terminal::grid::Dimensions as _;
+        use alacritty_terminal::index::{Column, Line};
+        use alacritty_terminal::term::cell::Flags;
+
+        let terminal = self.terminal.lock();
+        let grid = terminal.grid();
+        let offset = grid.display_offset() as i32;
+        let rows = grid.screen_lines() as i32;
+        let last = Column(grid.columns() - 1);
+        let wraps = |line: Line| grid[line][last].flags.contains(Flags::WRAPLINE);
+        // A URL can start above the viewport or end below it.
+        let mut first = Line(-offset);
+        while first > grid.topmost_line() && wraps(first - 1) {
+            first -= 1;
+        }
+        let mut end = Line(rows - 1 - offset);
+        while end < grid.bottommost_line() && wraps(end) {
+            end += 1;
+        }
+        let mut links = Links::default();
+        let mut line = first;
+        while line <= end {
+            // One logical line: its rows joined while they wrap.
+            let mut text = Vec::new();
+            let mut cells = Vec::new();
+            let mut hyperlinks: Vec<Option<String>> = Vec::new();
+            loop {
+                for column in 0..grid.columns() {
+                    let cell = &grid[line][Column(column)];
+                    if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                        continue;
+                    }
+                    text.push(cell.c);
+                    cells.push(((line.0 + offset) as usize, column));
+                    hyperlinks.push(
+                        cell.hyperlink()
+                            .map(|link| link.uri().to_owned())
+                            .filter(|uri| crate::links::is_openable(uri)),
+                    );
+                }
+                let continues = wraps(line) && line < end;
+                line += 1;
+                if !continues {
+                    break;
+                }
+            }
+            let visible = |index: usize| cells[index].0 < rows as usize;
+            let mut index = 0;
+            while index < text.len() {
+                let Some(uri) = hyperlinks[index].clone() else {
+                    index += 1;
+                    continue;
+                };
+                let mut stop = index + 1;
+                while stop < text.len() && hyperlinks[stop].as_deref() == Some(&uri) {
+                    stop += 1;
+                }
+                links.add(uri, (index..stop).filter(|&i| visible(i)).map(|i| cells[i]));
+                index = stop;
+            }
+            for (start, stop) in crate::links::spans(&text) {
+                if (start..stop).any(|i| hyperlinks[i].is_some()) {
+                    continue;
+                }
+                let url: String = text[start..stop].iter().collect();
+                links.add(url, (start..stop).filter(|&i| visible(i)).map(|i| cells[i]));
+            }
+        }
+        links
     }
 
     pub fn selection(&self) -> Option<String> {

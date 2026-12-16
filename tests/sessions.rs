@@ -219,3 +219,43 @@ fn zsh_reports_each_command_without_touching_the_users_files() {
     wait_for(|| finished.lock().unwrap().len() == 3);
     assert_eq!(finished.lock().unwrap().len(), 3);
 }
+
+#[test]
+fn links_are_found_under_wrapped_text_and_osc8_but_never_for_other_schemes() {
+    // 011 RF-1, RF-2, RF-4, INV-1
+    use alacritty_terminal::index::{Column, Point};
+
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".zshrc"), "PROMPT='> '\n").unwrap();
+    let dir = root.path().canonicalize().unwrap();
+    let pane = Session::spawn(&dir, SIZE, Some(root.path()), || {}).unwrap();
+    // The typed command never holds a whole URL, so only the output can match.
+    let long = format!("https://{}", "a".repeat(130));
+    let script = concat!(
+        "printf 'https://%s\\n' \"$(printf 'a%.0s' {1..130})\"; ",
+        "printf '\\e]8;;https://osc.example/p\\e\\\\texto\\e]8;;\\e\\\\ \\e]8;;file:///etc/passwd\\e\\\\malo\\e]8;;\\e\\\\\\n'; ",
+        "print done > done\r",
+    );
+    assert!(pane.write(script.as_bytes().to_vec()));
+    wait_for(|| saw_file(&dir.join("done"), "done"));
+    wait_for(|| {
+        let terminal = pane.terminal.lock();
+        let text: String = (0..SIZE.rows as usize)
+            .flat_map(|line| (0..SIZE.columns as usize).map(move |column| (line, column)))
+            .map(|(line, column)| terminal.grid()[alacritty_terminal::index::Line(line as i32)][Column(column)].c)
+            .collect();
+        text.contains("texto") && text.contains("malo")
+    });
+
+    let mut found = Vec::new();
+    for line in 0..SIZE.rows as usize {
+        for column in 0..SIZE.columns as usize {
+            if let Some(link) = pane.link_at(Point::new(line, Column(column))) {
+                found.push(link);
+            }
+        }
+    }
+    assert_eq!(found.iter().filter(|link| **link == long).count(), 138, "cada celda del URL partido en dos filas lo devuelve entero");
+    assert_eq!(found.iter().filter(|link| *link == "https://osc.example/p").count(), 5, "las cinco celdas de «texto»");
+    assert!(found.iter().all(|link| !link.starts_with("file:")), "{found:?}");
+}

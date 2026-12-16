@@ -41,6 +41,9 @@ pub(crate) struct PaneState {
     cell_width: Cell<f64>,
     cell_height: Cell<f64>,
     size: Cell<Size>,
+    /// The cell under the mouse, to underline the link there while `⌘` is held.
+    hover: Cell<Option<(usize, usize)>>,
+    hand: Cell<bool>,
 }
 
 impl Drop for PaneState {
@@ -97,6 +100,7 @@ define_class!(
 
         #[unsafe(method(flagsChanged:))]
         fn flags_changed(&self, event: &NSEvent) {
+            self.refresh_link_hint();
             if let Some(phase) = keyboard::modifier_phase(event) {
                 self.send_kitty(event, phase);
             }
@@ -132,6 +136,7 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             self.focus();
+            if self.open_link(event) { return; }
             if self.report_editor_mouse(event, 0, 'M') { return; }
             let kind = match event.clickCount() {
                 1 => SelectionType::Simple,
@@ -145,6 +150,22 @@ define_class!(
         fn mouse_dragged(&self, event: &NSEvent) {
             if self.report_editor_mouse(event, 32, 'M') { return; }
             self.select(event, None);
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.track_hover(Some(event));
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.track_hover(None);
+        }
+
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
+            self.install_tracking_area();
         }
 
         #[unsafe(method(mouseUp:))]
@@ -296,6 +317,8 @@ impl TerminalView {
             cell_width: Cell::new(cell_width),
             cell_height: Cell::new(cell_height),
             size: Cell::new(size),
+            hover: Cell::new(None),
+            hand: Cell::new(false),
         });
         let view: Retained<Self> = unsafe { msg_send![super(view), initWithFrame: frame] };
         if let Some(session) = view.session() {
