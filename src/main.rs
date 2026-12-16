@@ -19,6 +19,10 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.iter().any(|arg| arg == "--version" || arg == "-V") {
+        println!("potterdeck {}", potterdeck::term::VERSION);
+        return ExitCode::SUCCESS;
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("Uso: potterdeck [directorio …]  (sin argumentos, recupera tus pestañas y splits o abre un panel; 2 a 4 directorios forman la rejilla)");
         println!("Dentro de un panel: hechizos (muestra alohamora, reparo y revelio)");

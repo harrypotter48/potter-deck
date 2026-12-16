@@ -54,6 +54,9 @@ fn command_name() -> Option<OsString> {
         .map(OsStr::to_owned)
 }
 
+/// Versión de `Cargo.toml`; el `Info.plist` de la app lleva la misma.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 const USAGE: &str = "Ese hechizo no existe. Prueba `hechizos` para ver el grimorio.";
 
 pub fn run_command(args: &[OsString]) -> Result<(), String> {
@@ -64,6 +67,10 @@ pub fn run_command(args: &[OsString]) -> Result<(), String> {
     match (&*name, &words[..]) {
         ("hechizos", []) | ("term", [] | ["help" | "--help" | "hechizos"]) => {
             print!("{GRIMORIO}");
+            Ok(())
+        }
+        ("term", ["version" | "--version"]) => {
+            println!("potterdeck {VERSION}");
             Ok(())
         }
         ("revelio", []) => config_command(&["check"]),
