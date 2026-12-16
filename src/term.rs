@@ -73,6 +73,7 @@ pub fn run_command(args: &[OsString]) -> Result<(), String> {
             println!("potterdeck {VERSION}");
             Ok(())
         }
+        ("term", ["update", rest @ ..]) => crate::update::run(rest),
         ("revelio", []) => config_command(&["check"]),
         ("reparo", rest) | ("term", ["config", rest @ ..]) => config_command(rest),
         ("alohamora", [_]) => open_path(&args[0]),
