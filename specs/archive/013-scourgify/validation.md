@@ -7,4 +7,4 @@
 
 ## Sin verificar
 
-- Abrir la interfaz real de Mac Cleaner dentro de PotterDeck (solo se probó con un programa falso).
+- El usuario abrió la interfaz real de Mac Cleaner dentro de PotterDeck y funcionó.

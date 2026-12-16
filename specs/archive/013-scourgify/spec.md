@@ -1,6 +1,6 @@
 # Spec 013 · Hechizo `scourgify` (Mac Cleaner)
 
-> Estado: implementada, pendiente de probar en la app instalada · Tier: story · DoD: normal · Repo: PotterDeck
+> Estado: archivada · aceptada por el usuario tras probarla en la app instalada · Tier: story · DoD: normal · Repo: PotterDeck
 > Origen: petición directa del usuario: un hechizo que abra la interfaz de terminal de Mac Cleaner.
 
 ## Requisitos
