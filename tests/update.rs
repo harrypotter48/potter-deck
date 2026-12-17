@@ -175,3 +175,28 @@ fn a_network_failure_is_silent_and_not_retried_the_same_day() {
     assert_eq!(auto_check(&source, Mode::Remind, "0.1.0", None, &state, 5_000_000), Outcome::Quiet);
     assert_eq!(State::parse(&fs::read_to_string(&state).unwrap()).last_check, 5_000_000);
 }
+
+// ---- Avisos de herramientas (spec 015, RF-13) ----
+#[test]
+fn update_notes_tools_below_the_new_minimum_and_stays_quiet_without_a_manifest() {
+    use potterdeck::tools::Env;
+    let dir = tempfile::tempdir().unwrap();
+    let source = release(dir.path(), "9.9.9", true);
+    let bin = dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let fresh = bin.join("fresh");
+    fs::write(&fresh, "#!/bin/sh\necho 'fresh 0.4.0'\n").unwrap();
+    Command::new("chmod").arg("755").arg(&fresh).status().unwrap();
+    let env = Env { home: dir.path().join("home"), cache: dir.path().join("cache"), path: vec![bin] };
+
+    // Sin manifiesto en la release (como las anteriores a la 015): sin avisos.
+    assert!(potterdeck::update::tool_notes(&source, "9.9.9", &env).is_empty());
+
+    fs::write(dir.path().join("dl/v9.9.9/ecosystem.toml"), "[tools.fresh]\nminimum = \"0.6.0\"\n").unwrap();
+    let notes = potterdeck::update::tool_notes(&source, "9.9.9", &env);
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].contains("Fresh 0.4.0") && notes[0].contains("0.6.0"));
+
+    fs::write(dir.path().join("dl/v9.9.9/ecosystem.toml"), "[tools.fresh]\nminimum = \"0.4.0\"\n").unwrap();
+    assert!(potterdeck::update::tool_notes(&source, "9.9.9", &env).is_empty());
+}

@@ -210,3 +210,19 @@ pub fn expectations(manifest: &str, id: &str) -> Expect {
     };
     Expect { pinned: find("pinned"), minimum: find("minimum"), requires_potterdeck: find("requires_potterdeck") }
 }
+
+/// Herramientas instaladas que quedan por debajo del mínimo de un manifiesto (RF-13).
+/// Solo lee: el arreglo es `potterdeck doctor --update`.
+pub fn below_minimum(env: &Env, manifest: &str) -> Vec<String> {
+    let mut notes = Vec::new();
+    for tool in &TOOLS {
+        let Some(minimum) = expectations(manifest, tool.id).minimum else { continue };
+        let Located::Found(path) = (tool.locate)(env) else { continue };
+        let Some(found) = version_of(&path) else { continue };
+        if found < minimum {
+            let show = |(a, b, c): (u64, u64, u64)| format!("{a}.{b}.{c}");
+            notes.push(format!("{} {} está por debajo del mínimo {}", tool.name, show(found), show(minimum)));
+        }
+    }
+    notes
+}

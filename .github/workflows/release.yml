@@ -44,4 +44,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: gh release upload "$TAG" dist/*.zip dist/*.zip.sha256 --clobber
+        run: |
+          cp ecosystem.toml dist/ecosystem.toml
+          gh release upload "$TAG" dist/*.zip dist/*.zip.sha256 dist/ecosystem.toml --clobber
