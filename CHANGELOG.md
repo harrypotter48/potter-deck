@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/harrypotter48/potter-deck/compare/v0.2.0...v0.3.0) (2026-12-17)
+
+
+### Features
+
+* add doctor --fix, doctor --update and the episkey spell (spec 015, piece 2) ([7aaf659](https://github.com/harrypotter48/potter-deck/commit/7aaf65925af895832f654c47b63367a281277f9f))
+* add doctor, a tool registry and the ecosystem manifest (spec 015, piece 1) ([9437229](https://github.com/harrypotter48/potter-deck/commit/9437229e56426264ce73126a2c6095b858f72bcf))
+* attach ecosystem.toml to releases and warn about tools below the new minimum on update (spec 015, piece 3) ([1ee1b47](https://github.com/harrypotter48/potter-deck/commit/1ee1b47b7939e7d1eba5309d23a727664c5b168b))
+
 ## [0.2.0](https://github.com/harrypotter48/potter-deck/compare/v0.1.0...v0.2.0) (2026-12-17)
 
 
