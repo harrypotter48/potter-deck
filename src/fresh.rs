@@ -9,6 +9,17 @@ use alacritty_terminal::tty::Shell;
 
 use crate::term::OpenTarget;
 
+/// Fixed Fresh version (also listed in `ecosystem.toml`).
+pub const PINNED: &str = install::VERSION;
+
+pub fn cache_directory() -> io::Result<PathBuf> {
+    settings::cache_directory()
+}
+
+pub fn managed_path(cache: &Path) -> io::Result<PathBuf> {
+    install::managed_path(cache)
+}
+
 pub struct Launch {
     pub directory: PathBuf,
     pub shell: Shell,

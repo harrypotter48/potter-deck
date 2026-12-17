@@ -19,6 +19,17 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.first().is_some_and(|arg| arg == "doctor") {
+        let rest: Vec<String> = args[1..].iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+        return match potterdeck::doctor::run(&rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("PotterDeck: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.first().is_some_and(|arg| arg == "update") {
         let rest: Vec<String> = args[1..].iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
         let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
@@ -36,7 +47,7 @@ fn main() -> ExitCode {
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("Uso: potterdeck [directorio …]  (sin argumentos, recupera tus pestañas y splits o abre un panel; 2 a 4 directorios forman la rejilla)");
-        println!("Actualizar: potterdeck update [--check | --rollback]; versión: potterdeck --version");
+        println!("Actualizar: potterdeck update [--check | --rollback]; potterdeck doctor; versión: potterdeck --version");
         println!("Dentro de un panel: hechizos (muestra alohamora, reparo y revelio)");
         return ExitCode::SUCCESS;
     }

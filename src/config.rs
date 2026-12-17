@@ -1,6 +1,6 @@
 //! User configuration: defaults, validation, `config.toml` location and the live copy.
 mod themes;
-mod toml;
+pub(crate) mod toml;
 
 use std::collections::HashMap;
 use std::env;

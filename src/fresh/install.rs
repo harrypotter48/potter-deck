@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::{env, fs};
 
-const VERSION: &str = "0.5.11";
+pub(super) const VERSION: &str = "0.5.11";
 static INSTALL: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy)]

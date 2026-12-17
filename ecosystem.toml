@@ -1,0 +1,13 @@
+# Manifiesto del ecosistema (spec 015, RF-9): qué versiones de cada herramienta van con esta versión de PotterDeck.
+# Se embebe en el binario y se adjunta a cada release. Es la única fuente de «qué versiones van con cuáles».
+
+# `pinned` es la versión probada; `minimum`, la más vieja que funciona; `requires_potterdeck`, la versión mínima
+# de PotterDeck que la herramienta exige.
+[tools.fresh]
+pinned = "0.5.11"
+minimum = "0.5.11"
+requires_potterdeck = "0.2.0"
+
+[tools.mac-cleaner]
+minimum = "0.1.0"
+requires_potterdeck = "0.2.0"
