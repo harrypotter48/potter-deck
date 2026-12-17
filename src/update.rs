@@ -163,6 +163,25 @@ pub fn rollback(app: &Path) -> Result<(), String> {
     fs::rename(&spare, &previous).map_err(|e| e.to_string())
 }
 
+/// Avisos sobre herramientas con el manifiesto de la release `version` (RF-13). Una release
+/// sin manifiesto, o sin red, no da avisos: es solo un consejo, nunca frena la actualización.
+pub fn tool_notes(source: &Source, version: &str, env: &crate::tools::Env) -> Vec<String> {
+    let Ok(body) = fetch(source, &format!("{}/v{version}/ecosystem.toml", source.downloads)) else {
+        return Vec::new();
+    };
+    crate::tools::below_minimum(env, &String::from_utf8_lossy(&body))
+}
+
+fn print_tool_notes(notes: &[String]) {
+    if !notes.is_empty() {
+        println!("Esta versión exige herramientas más nuevas:");
+        for note in notes {
+            println!("  ⚠ {note}");
+        }
+        println!("Ejecuta `potterdeck doctor --update` (o `episkey`) para dejarlas al día.");
+    }
+}
+
 /// `…/PotterDeck.app/Contents/MacOS/potterdeck` → `…/PotterDeck.app`.
 pub fn installed_app() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().and_then(|path| path.canonicalize()).map_err(|e| e.to_string())?;
@@ -178,7 +197,10 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     match args {
         ["--check"] => match check(&Source::official(), VERSION)? {
             Check::UpToDate => println!("PotterDeck {VERSION} está al día."),
-            Check::Newer(latest) => println!("Hay una versión nueva: {latest} (tienes {VERSION}). Ejecuta `potterdeck update`."),
+            Check::Newer(latest) => {
+                println!("Hay una versión nueva: {latest} (tienes {VERSION}). Ejecuta `potterdeck update`.");
+                print_tool_notes(&tool_notes(&Source::official(), &latest, &crate::tools::Env::real()));
+            }
         },
         ["--rollback"] => {
             rollback(&installed_app()?)?;
@@ -186,7 +208,10 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         }
         [] => match install(&Source::official(), VERSION, &installed_app()?)? {
             Check::UpToDate => println!("PotterDeck {VERSION} está al día."),
-            Check::Newer(latest) => println!("Actualizado a {latest}. Reinicia PotterDeck para usarla; `update --rollback` vuelve a {VERSION}."),
+            Check::Newer(latest) => {
+                println!("Actualizado a {latest}. Reinicia PotterDeck para usarla; `update --rollback` vuelve a {VERSION}.");
+                print_tool_notes(&tool_notes(&Source::official(), &latest, &crate::tools::Env::real()));
+            }
         },
         _ => return Err("Uso: update [--check | --rollback]".into()),
     }

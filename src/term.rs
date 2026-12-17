@@ -17,9 +17,9 @@ const SOCKET_ENV: &str = "POTTERDECK_SOCKET";
 const PANE_ENV: &str = "POTTERDECK_PANE";
 
 /// Names PotterDeck links into every shell's PATH.
-pub const COMMANDS: [&str; 12] = [
+pub const COMMANDS: [&str; 14] = [
     "alohamora", "reparo", "revelio", "hechizos", "geminio", "evanesco", "portus", "accio", "pensieve",
-    "colovaria", "scourgify", "term",
+    "colovaria", "scourgify", "diagnosticum", "episkey", "term",
 ];
 
 const GRIMORIO: &str = "\
@@ -36,6 +36,8 @@ Grimorio de PotterDeck
   pensieve list      Lista los espacios · pensieve forget <n> borra uno
   colovaria [tema]   Cambia el tema de colores (sin argumento, los lista) · colovaria off lo quita
   scourgify [args]   Abre la interfaz de Mac Cleaner (mac-cleaner-ui) en este panel
+  diagnosticum       Revisa que todo esté en orden; --fix repara (muggle: term doctor)
+  episkey            Actualiza las herramientas que PotterDeck gestiona, como Fresh (muggle: term doctor --update)
   reparo             Abre config.toml para ajustar fuente, colores y atajos
   revelio            Revela errores ocultos en config.toml (valida el archivo)
   hechizos           Muestra este grimorio
@@ -73,6 +75,9 @@ pub fn run_command(args: &[OsString]) -> Result<(), String> {
             println!("potterdeck {VERSION}");
             Ok(())
         }
+        ("diagnosticum", rest) | ("term", ["doctor", rest @ ..]) => crate::doctor::run(rest),
+        ("episkey", []) => crate::doctor::run(&["--update"]),
+        ("episkey", _) => Err("Episkey no lleva argumentos: actualiza las herramientas (como doctor --update).".into()),
         ("term", ["update", rest @ ..]) => crate::update::run(rest),
         ("revelio", []) => config_command(&["check"]),
         ("reparo", rest) | ("term", ["config", rest @ ..]) => config_command(rest),

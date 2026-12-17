@@ -1,6 +1,6 @@
 //! User configuration: defaults, validation, `config.toml` location and the live copy.
 mod themes;
-mod toml;
+pub(crate) mod toml;
 
 use std::collections::HashMap;
 use std::env;
@@ -217,6 +217,8 @@ pub struct Config {
     pub restore_layout: bool,
     /// What PotterDeck does about new releases (spec 014): remind, install by itself, or nothing.
     pub update_mode: crate::update::Mode,
+    /// `[tools.<id>] repo`: where `doctor --fix` rebuilds a tool from.
+    pub tool_repos: std::collections::BTreeMap<String, String>,
     shortcuts: [Shortcut; 9],
 }
 
@@ -241,6 +243,7 @@ impl Default for Config {
             shell: None,
             restore_layout: true,
             update_mode: crate::update::Mode::Remind,
+            tool_repos: Default::default(),
             shortcuts: Action::ALL.map(Action::default_shortcut),
         }
     }
@@ -393,6 +396,13 @@ fn apply(
             }
             keys.insert(action, (shortcut, entry.line));
         }
+        (section, "repo") if section.starts_with("tools.") => {
+            let path = text(value)?;
+            if !path.starts_with('/') {
+                return Err("repo debe ser una ruta absoluta".into());
+            }
+            config.tool_repos.insert(section["tools.".len()..].to_owned(), path);
+        }
         (section, key) => {
             return Err(if section.is_empty() {
                 format!("«{key}» debe estar dentro de una tabla")
@@ -507,6 +517,10 @@ restore = true   # guarda pestañas y splits al salir y los recupera al abrir si
 # Versiones nuevas: "remind" avisa una vez por versión, "auto" las instala al reiniciar, "off" no hace nada.
 [update]
 # mode = "remind"
+
+# Dónde reconstruye `diagnosticum --fix` una herramienta que falta (ruta absoluta a su repositorio).
+# [tools.mac-cleaner]
+# repo = "/ruta/a/improve-my-mac"
 
 # Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V, ⌘Q y ⌘1 a ⌘9 están reservados.
 [keys]

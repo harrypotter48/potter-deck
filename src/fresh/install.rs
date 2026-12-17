@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::{env, fs};
 
-const VERSION: &str = "0.5.11";
+pub(super) const VERSION: &str = "0.5.11";
 static INSTALL: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy)]
@@ -74,7 +74,7 @@ pub(super) fn locate() -> io::Result<Option<PathBuf>> {
         ]);
     if let Some(path) = candidates
         .filter_map(|path| path.canonicalize().ok())
-        .find(|path| executable(path))
+        .find(|path| executable(path) && crate::tools::meets_minimum("fresh", path))
     {
         return Ok(Some(path));
     }

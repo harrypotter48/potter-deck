@@ -1,4 +1,5 @@
 pub mod config;
+pub mod doctor;
 pub mod fresh;
 pub mod kitty;
 pub mod layout;
@@ -7,4 +8,5 @@ pub mod marks;
 pub mod palette;
 pub mod session;
 pub mod term;
+pub mod tools;
 pub mod update;
