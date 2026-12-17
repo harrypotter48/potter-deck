@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::config::Config;
 use crate::config::toml::{self, Value};
 use crate::update::parse_version;
 
@@ -50,6 +51,10 @@ pub enum Located {
     Missing,
 }
 
+/// Reparación o actualización: devuelve qué hizo, o por qué no pudo.
+pub type FixFn = fn(&Env, &Config) -> Result<String, String>;
+pub type UpdateFn = fn(&Env) -> Result<String, String>;
+
 pub struct Tool {
     /// Clave en `ecosystem.toml` (`[tools.<id>]`).
     pub id: &'static str,
@@ -61,6 +66,10 @@ pub struct Tool {
     pub locate: fn(&Env) -> Located,
     /// Orden que lo arregla, para mostrarla junto a un ✗.
     pub fix_hint: &'static str,
+    /// Reparación no destructiva (RF-5); devuelve qué hizo.
+    pub fix: Option<FixFn>,
+    /// Actualización de una herramienta gestionada por PotterDeck (RF-8).
+    pub update: Option<UpdateFn>,
 }
 
 pub const TOOLS: [Tool; 3] = [
@@ -72,6 +81,8 @@ pub const TOOLS: [Tool; 3] = [
         spell: None,
         locate: locate_zsh,
         fix_hint: "es parte de macOS: reinstala las herramientas de línea de comandos",
+        fix: None,
+        update: None,
     },
     Tool {
         id: "fresh",
@@ -81,6 +92,8 @@ pub const TOOLS: [Tool; 3] = [
         spell: Some("alohamora"),
         locate: locate_fresh,
         fix_hint: "potterdeck doctor --fix",
+        fix: Some(|env, _| install_fresh(env)),
+        update: Some(install_fresh),
     },
     Tool {
         id: "mac-cleaner",
@@ -90,6 +103,8 @@ pub const TOOLS: [Tool; 3] = [
         spell: Some("scourgify"),
         locate: locate_mac_cleaner,
         fix_hint: "potterdeck doctor --fix (con [tools.mac-cleaner] repo en config.toml)",
+        fix: Some(|env, config| rebuild(env, config, "mac-cleaner", "scripts/install-tui.sh")),
+        update: None,
     },
 ];
 
@@ -99,12 +114,55 @@ fn locate_zsh(_: &Env) -> Located {
 }
 
 fn locate_fresh(env: &Env) -> Located {
-    if let Some(path) = env.on_path("fresh") {
+    let on_path = env.on_path("fresh");
+    // Igual que el modo IDE: una Fresh por debajo del mínimo se ignora a favor de la gestionada.
+    if let Some(path) = on_path.clone().filter(|path| meets_minimum("fresh", path)) {
         return Located::Found(path);
     }
     match crate::fresh::managed_path(&env.cache) {
         Ok(path) if is_executable(&path) => Located::Found(path),
-        _ => Located::Missing,
+        _ => on_path.map_or(Located::Missing, Located::Found),
+    }
+}
+
+/// Descarga la Fresh fijada (con SHA-256) en la caché de PotterDeck y dice qué versión quedó.
+fn install_fresh(env: &Env) -> Result<String, String> {
+    let path = crate::fresh::provision(&env.cache).map_err(|error| error.to_string())?;
+    let version = version_of(&path).map_or("?".into(), |(a, b, c)| format!("{a}.{b}.{c}"));
+    Ok(format!("Fresh {version} en {}", path.display()))
+}
+
+/// Reconstruye una herramienta con el script de su repositorio (`[tools.<id>] repo`).
+fn rebuild(env: &Env, config: &Config, id: &str, script: &str) -> Result<String, String> {
+    let repo = config
+        .tool_repos
+        .get(id)
+        .ok_or_else(|| format!("falta [tools.{id}] repo en config.toml: no sé de dónde reconstruirla"))?;
+    let repo = Path::new(repo);
+    let script_path = repo.join(script);
+    if !script_path.is_file() {
+        return Err(format!("no existe {}", script_path.display()));
+    }
+    let output = Command::new("/bin/bash")
+        .arg(&script_path)
+        .current_dir(repo)
+        .env("HOME", &env.home)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: Vec<&str> = stderr.lines().rev().take(3).collect();
+        return Err(format!("{script} falló: {}", tail.into_iter().rev().collect::<Vec<_>>().join(" / ")));
+    }
+    Ok(format!("reconstruida desde {}", repo.display()))
+}
+
+/// ¿Sirve este ejecutable según el mínimo del manifiesto? Sin versión legible se acepta.
+pub fn meets_minimum(id: &str, program: &Path) -> bool {
+    match (expectations(MANIFEST, id).minimum, version_of(program)) {
+        (Some(minimum), Some(found)) => found >= minimum,
+        _ => true,
     }
 }
 
@@ -114,6 +172,10 @@ fn locate_mac_cleaner(env: &Env) -> Located {
         return Located::Found(path);
     }
     let link = env.local_bin().join(PROGRAM);
+    // `scourgify` también busca aquí, aunque ~/.local/bin no esté en el PATH.
+    if is_executable(&link) {
+        return Located::Found(link);
+    }
     if link.symlink_metadata().is_ok() {
         return Located::Broken(format!("{} apunta a algo que no se puede ejecutar", link.display()));
     }

@@ -20,8 +20,18 @@ impl Level {
     }
 }
 
+/// Qué hace `--fix` por una comprobación (RF-5: solo cosas no destructivas).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Crear el enlace `potterdeck` en `~/.local/bin`.
+    LinkCommand,
+    /// La reparación declarada por la herramienta en el registro.
+    Tool(&'static str),
+}
+
 #[derive(Debug)]
 pub struct Check {
+    pub action: Option<Action>,
     pub level: Level,
     pub title: String,
     pub detail: String,
@@ -30,7 +40,7 @@ pub struct Check {
 }
 
 fn check(level: Level, title: impl Into<String>, detail: impl Into<String>, fix: Option<&str>) -> Check {
-    Check { level, title: title.into(), detail: detail.into(), fix: fix.map(str::to_owned) }
+    Check { action: None, level, title: title.into(), detail: detail.into(), fix: fix.map(str::to_owned) }
 }
 
 fn show(version: (u64, u64, u64)) -> String {
@@ -39,6 +49,14 @@ fn show(version: (u64, u64, u64)) -> String {
 
 /// Compara una herramienta con el manifiesto (RF-11).
 pub fn check_tool(tool: &Tool, env: &Env, current: (u64, u64, u64), manifest: &str) -> Check {
+    let mut result = check_tool_plain(tool, env, current, manifest);
+    if result.level != Level::Ok && result.fix.is_some() && tool.fix.is_some() {
+        result.action = Some(Action::Tool(tool.id));
+    }
+    result
+}
+
+fn check_tool_plain(tool: &Tool, env: &Env, current: (u64, u64, u64), manifest: &str) -> Check {
     let expect: Expect = tools::expectations(manifest, tool.id);
     let label = format!("{} · {}", tool.name, tool.purpose);
     let program = match (tool.locate)(env) {
@@ -99,7 +117,9 @@ pub fn run_checks(inputs: &Inputs, manifest: &str) -> Vec<Check> {
     list.push(if linked || tools::Env::on_path(inputs.env, "potterdeck").is_some() {
         check(Level::Ok, "Comando potterdeck", "disponible en el PATH", None)
     } else {
-        check(Level::Warn, "Comando potterdeck", "no está en el PATH", Some("potterdeck doctor --fix"))
+        let mut missing = check(Level::Warn, "Comando potterdeck", "no está en el PATH", Some("potterdeck doctor --fix"));
+        missing.action = Some(Action::LinkCommand);
+        missing
     });
     list.push(if inputs.config_warnings.is_empty() {
         check(Level::Ok, "config.toml", "sin avisos", None)
@@ -130,22 +150,114 @@ pub fn render(checks: &[Check]) -> (String, usize) {
     (text, fails)
 }
 
-/// `doctor`: informa y sale con error si hay algún ✗ (RF-3).
+/// Crea `~/.local/bin/potterdeck` apuntando a `exe`, sin pisar nada que ya exista.
+pub fn link_command(env: &Env, exe: &std::path::Path) -> Result<String, String> {
+    let dir = env.local_bin();
+    let link = dir.join("potterdeck");
+    if link.symlink_metadata().is_ok() {
+        return Err(format!("{} ya existe; no lo piso", link.display()));
+    }
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    std::os::unix::fs::symlink(exe, &link).map_err(|error| error.to_string())?;
+    Ok(format!("enlace {} → {}", link.display(), exe.display()))
+}
+
+pub struct Fixed {
+    pub title: String,
+    pub result: Result<String, String>,
+}
+
+/// Aplica la reparación de cada comprobación que la tenga; una que falla no frena a las demás (RF-6).
+pub fn apply_fixes(checks: &[Check], env: &Env, config: &crate::config::Config, exe: &std::path::Path) -> Vec<Fixed> {
+    let mut done = Vec::new();
+    let mut seen: Vec<Action> = Vec::new();
+    for item in checks.iter().filter(|item| item.level != Level::Ok) {
+        let Some(action) = item.action else { continue };
+        if seen.contains(&action) {
+            continue;
+        }
+        seen.push(action);
+        let result = match action {
+            Action::LinkCommand => link_command(env, exe),
+            Action::Tool(id) => match tools::TOOLS.iter().find(|tool| tool.id == id).and_then(|tool| tool.fix) {
+                Some(fix) => fix(env, config),
+                None => Err("sin reparación declarada".into()),
+            },
+        };
+        done.push(Fixed { title: item.title.clone(), result });
+    }
+    done
+}
+
+/// Actualiza las herramientas gestionadas (RF-8) y deja constancia de la versión resultante.
+pub fn apply_updates(env: &Env) -> Vec<Fixed> {
+    tools::TOOLS
+        .iter()
+        .filter_map(|tool| tool.update.map(|update| Fixed { title: tool.name.to_owned(), result: update(env) }))
+        .collect()
+}
+
+fn render_fixed(heading: &str, list: &[Fixed]) -> String {
+    let mut text = format!("{heading}\n");
+    for item in list {
+        match &item.result {
+            Ok(done) => text.push_str(&format!("  ✓ {} — {done}\n", item.title)),
+            Err(why) => text.push_str(&format!("  ✗ {} — {why}\n", item.title)),
+        }
+    }
+    text
+}
+
+/// `doctor [--fix] [--update]`: informa y sale con error si queda algún ✗ (RF-3). Sin banderas no escribe nada.
 pub fn run(args: &[&str]) -> Result<(), String> {
-    if !args.is_empty() {
-        return Err("Uso: doctor".into());
+    let (mut fix, mut update) = (false, false);
+    for arg in args {
+        match *arg {
+            "--fix" => fix = true,
+            "--update" => update = true,
+            _ => return Err("Uso: doctor [--fix] [--update]".into()),
+        }
     }
     let env = Env::real();
-    let latest = Some(crate::update::check(&crate::update::Source::official(), crate::term::VERSION));
     let (config, config_warnings) = crate::config::load();
-    let inputs = Inputs {
+    let latest = Some(crate::update::check(&crate::update::Source::official(), crate::term::VERSION));
+    let inputs = |latest| Inputs {
         env: &env,
         current: crate::term::VERSION,
         latest,
-        config_warnings,
+        config_warnings: config_warnings.clone(),
         command_marks: config.command_marks,
     };
-    let (text, fails) = render(&run_checks(&inputs, tools::MANIFEST));
+    let mut checks = run_checks(&inputs(latest), tools::MANIFEST);
+    let mut worked = 0;
+    let mut failed = 0;
+    if fix {
+        let exe = crate::update::installed_app()
+            .map(|app| app.join("Contents/MacOS/potterdeck"))
+            .or_else(|_| std::env::current_exe().map_err(|error| error.to_string()))?;
+        let list = apply_fixes(&checks, &env, &config, &exe);
+        if list.is_empty() {
+            println!("Nada que reparar.");
+        } else {
+            print!("{}", render_fixed("Reparaciones:", &list));
+        }
+        worked += list.iter().filter(|item| item.result.is_ok()).count();
+        failed += list.iter().filter(|item| item.result.is_err()).count();
+    }
+    if update {
+        let list = apply_updates(&env);
+        print!("{}", render_fixed("Herramientas actualizadas:", &list));
+        worked += list.iter().filter(|item| item.result.is_ok()).count();
+        failed += list.iter().filter(|item| item.result.is_err()).count();
+    }
+    if fix || update {
+        // Se vuelve a mirar para mostrar cómo quedó, sin repetir la consulta de red.
+        checks = run_checks(&inputs(None), tools::MANIFEST);
+    }
+    let (text, fails) = render(&checks);
     print!("{text}");
-    if fails > 0 { Err(format!("{fails} comprobación(es) con ✗.")) } else { Ok(()) }
+    if fix || update {
+        println!("{worked} hecha(s) · {failed} fallida(s) · {fails} ✗ pendiente(s)");
+    }
+    if fails > 0 { Err(format!("{fails} comprobación(es) con ✗.")) } else { Ok(())}
 }

@@ -20,6 +20,11 @@ pub fn managed_path(cache: &Path) -> io::Result<PathBuf> {
     install::managed_path(cache)
 }
 
+/// Downloads the pinned Fresh, verified by SHA-256, into `cache` (no-op if already there).
+pub fn provision(cache: &Path) -> io::Result<PathBuf> {
+    install::provision(cache)
+}
+
 pub struct Launch {
     pub directory: PathBuf,
     pub shell: Shell,

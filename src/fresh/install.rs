@@ -74,7 +74,7 @@ pub(super) fn locate() -> io::Result<Option<PathBuf>> {
         ]);
     if let Some(path) = candidates
         .filter_map(|path| path.canonicalize().ok())
-        .find(|path| executable(path))
+        .find(|path| executable(path) && crate::tools::meets_minimum("fresh", path))
     {
         return Ok(Some(path));
     }
