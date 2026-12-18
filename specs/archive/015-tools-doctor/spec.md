@@ -1,6 +1,6 @@
 # Spec 015 · Herramientas externas y `doctor`
 
-> Estado: aprobada por el usuario (depende de la 014) · Tier: feature · DoD: normal · Repo: PotterDeck
+> Estado: archivada (publicada en v0.3.0) · Tier: feature · DoD: normal · Repo: PotterDeck
 > Origen: HU-16. El usuario quiere mantener lo que PotterDeck necesita (Fresh, Mac Cleaner y las que vengan) y un `doctor` que diga qué falla y lo arregle.
 
 ## Decisión tomada
@@ -56,3 +56,10 @@
 4. Una entrada nueva en el registro aparece en `doctor` sin más cambios.
 5. Con Fresh por debajo del mínimo del manifiesto, `doctor` marca ✗ y `doctor --fix` la deja en la versión fijada.
 6. Tras `potterdeck update` a una versión que sube el mínimo de una herramienta, el aviso lo dice y `doctor` lo confirma.
+
+## Cierre
+
+- Implementada en tres piezas: registro y `doctor`; `--fix`, `--update` y `episkey`; manifiesto adjunto a la release y aviso en `update`.
+- Verificado en el Mac del usuario: `doctor` sin ✗ y salida 0; `--fix` y `--update` sin nada que reparar ni descargar.
+- **No verificado**: la descarga de Fresh con la caché vacía (aceptación 3), la reconstrucción real de Mac Cleaner con `repo` (aceptación 2) y el aviso tras una actualización que sube un mínimo (aceptación 6); cubiertos solo por pruebas con un Mac inventado.
+- **Límite conocido**: Mac Cleaner sale ⚠ «sin versión» porque ni `mac-cleaner` ni `mac-cleaner-ui` responden a `--version`; se arregla en su repositorio, no aquí. Por eso la aceptación 1 («todo ✓») queda en ✓ salvo ese ⚠.
