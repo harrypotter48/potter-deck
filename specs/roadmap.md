@@ -22,6 +22,9 @@ Las historias HU-1 a HU-3 forman el MVP. HU-1 es la primera entrega seleccionada
 | HU-16 | Registro de herramientas externas (Fresh, Mac Cleaner y las que vengan) y `doctor` que comprueba y repara | Saber qué falta o está viejo y arreglarlo con un solo paso | Proyectos | M | HU-15 | done | [015-tools-doctor](archive/015-tools-doctor/spec.md) |
 | HU-17 | Dejar el repositorio listo para ser público (licencia decidida: Apache-2.0; Fresh es GPL-3.0 y se descarga aparte, nunca se empaqueta; `cargo deny check licenses` en la CI): README (qué es, instalación, hechizos, configuración, capturas), licencia compatible con sus dependencias, avisos de terceros, `CONTRIBUTING`/`SECURITY`, metadatos de `Cargo.toml` y protección de `main` | Que cualquiera pueda entender, instalar y confiar en PotterDeck, y que `main` solo reciba cambios por PR aprobado | Proyectos | M | HU-15 | done | [016-public-repo](archive/016-public-repo/spec.md) |
 | HU-18 | Sitio en GitHub Pages: presentación, guía de instalación y referencia de hechizos y configuración | Tener una página pública y la documentación en un solo lugar | Proyectos | M | HU-17 | proposed | — |
+| HU-19 | La Varita, primera pieza: protocolo JSON versionado sobre el socket privado, consultas de solo lectura (pestañas, paneles, carpeta, comando en curso y su salida) y los movimientos de los hechizos; `term api` / `legilimens` | Que scripts y agentes conozcan y muevan PotterDeck sin poder teclear en tus shells | Varita | L | HU-7 | proposed | [017-wand-protocol](changes/017-wand-protocol/spec.md) |
+| HU-20 | La Varita: eventos y suscripciones (comando terminó, panel nuevo, cambio de pestaña) | Reaccionar a lo que pasa sin sondear | Varita | M | HU-19 | proposed | — |
+| HU-21 | La Varita: servidor MCP para que agentes como Claude Code controlen PotterDeck | Que un agente use la terminal con permisos explícitos | Varita | L | HU-19, HU-20 | proposed | — |
 
 ## Referencias
 
