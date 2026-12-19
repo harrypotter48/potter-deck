@@ -8,5 +8,6 @@ pub mod marks;
 pub mod palette;
 pub mod session;
 pub mod term;
+pub mod wand;
 pub mod tools;
 pub mod update;

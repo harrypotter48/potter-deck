@@ -106,6 +106,8 @@ impl Command {
 pub enum Request {
     Open(OpenRequest),
     Command { pane: u64, command: Command },
+    /// One line of the Wand protocol (spec 017); the reply is the JSON answer.
+    Wand { pane: u64, line: Vec<u8> },
 }
 
 /// Panel frames as `[x, y, width, height]` in window coordinates (y grows upwards).

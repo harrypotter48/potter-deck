@@ -14,6 +14,8 @@ use std::time::Duration;
 use super::{Command, OpenRequest, OpenTarget, PANE_ENV, Request, SOCKET_ENV};
 
 const MAX_PATH_BYTES: usize = 16_384;
+/// A Wand reply can list many panes; it is still bounded.
+const MAX_REPLY_BYTES: usize = 1 << 20;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Control {
@@ -24,7 +26,8 @@ pub struct Control {
 impl Control {
     pub fn new(
         executable: &Path,
-        receive: impl Fn(Request) -> Result<(), String> + Send + 'static,
+        // An empty `Ok` answers `OK`; any other text is sent as the reply (Wand JSON).
+        receive: impl Fn(Request) -> Result<String, String> + Send + 'static,
     ) -> io::Result<Self> {
         // A short, private directory also keeps the socket below Darwin's path limit.
         let directory = tempfile::Builder::new()
@@ -51,7 +54,8 @@ impl Control {
                         .map_err(|error| error.to_string())
                         .and_then(&receive);
                     let reply = match result {
-                        Ok(()) => "OK".to_owned(),
+                        Ok(text) if text.is_empty() => "OK".to_owned(),
+                        Ok(text) => text,
                         Err(error) => format!("ERROR {error}"),
                     };
                     let _ = stream.write_all(reply.as_bytes());
@@ -111,6 +115,32 @@ impl Drop for Control {
     }
 }
 
+/// Sends one Wand line and returns the JSON reply line.
+pub(super) fn send_wand(socket: &Path, pane: u64, line: &[u8]) -> Result<String, String> {
+    let mut stream = UnixStream::connect(socket)
+        .map_err(|error| format!("No se pudo conectar a PotterDeck: {error}"))?;
+    stream.set_read_timeout(Some(TIMEOUT)).map_err(|error| error.to_string())?;
+    // Longer than the protocol limit so the server, not this client, explains the refusal.
+    let line = &line[..line.len().min(2 * MAX_PATH_BYTES)];
+    let mut bytes = Vec::with_capacity(13 + line.len());
+    bytes.extend(pane.to_be_bytes());
+    bytes.extend(0u32.to_be_bytes());
+    bytes.push(3);
+    bytes.extend(line);
+    stream.write_all(&bytes).map_err(|error| error.to_string())?;
+    stream.shutdown(Shutdown::Write).map_err(|error| error.to_string())?;
+    let mut reply = String::new();
+    stream
+        .take(MAX_REPLY_BYTES as u64)
+        .read_to_string(&mut reply)
+        .map_err(|error| error.to_string())?;
+    match reply.strip_prefix("ERROR ") {
+        Some(error) => Err(error.to_owned()),
+        None if reply.is_empty() => Err("PotterDeck no respondió.".into()),
+        None => Ok(reply),
+    }
+}
+
 pub(super) fn send(socket: &Path, request: Request) -> Result<(), String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|error| format!("No se pudo conectar a PotterDeck: {error}"))?;
@@ -125,6 +155,7 @@ pub(super) fn send(socket: &Path, request: Request) -> Result<(), String> {
             }
         },
         Request::Command { pane, command } => (pane, 0, 2, command.encode().into_bytes()),
+        Request::Wand { pane, line } => (pane, 0, 3, line),
     };
     let path = &payload[..];
     if path.len() > MAX_PATH_BYTES {
@@ -163,10 +194,15 @@ fn read_request(stream: &mut UnixStream) -> io::Result<Request> {
     let pane = u64::from_be_bytes(header[..8].try_into().unwrap());
     let line = u32::from_be_bytes(header[8..12].try_into().unwrap());
     let mut payload = Vec::new();
+    // A Wand line may be a little over the limit so the protocol itself can say so as JSON.
+    let limit = if header[12] == 3 { 2 * MAX_PATH_BYTES } else { MAX_PATH_BYTES };
     stream
-        .take((MAX_PATH_BYTES + 1) as u64)
+        .take((limit + 1) as u64)
         .read_to_end(&mut payload)?;
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Solicitud de PotterDeck inválida.");
+    if header[12] == 3 && line == 0 {
+        return Ok(Request::Wand { pane, line: payload });
+    }
     if payload.len() > MAX_PATH_BYTES {
         return Err(invalid());
     }

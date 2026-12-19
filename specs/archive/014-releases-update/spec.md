@@ -1,6 +1,6 @@
 # Spec 014 · Versiones publicadas y actualización
 
-> Estado: aprobada por el usuario · Tier: feature · DoD: normal · Repo: PotterDeck
+> Estado: archivada (publicada en v0.2.0 y v0.3.0) · Tier: feature · DoD: normal · Repo: PotterDeck
 > Origen: HU-15. El usuario quiere que PotterDeck sea una app que se publica y se actualiza sola, como oh-my-zsh, con las versiones hechas como en dev-productivity-suite (release-please de Google).
 
 ## Decisiones tomadas
@@ -57,3 +57,9 @@
 3. Con el zip alterado o el `.sha256` distinto, `update` falla y la versión instalada no cambia.
 4. `potterdeck update --rollback` vuelve a N−1.
 5. Con `mode = "remind"` aparece un solo aviso por versión; con `off`, ninguno.
+
+## Cierre
+
+- Verificado con una release real: `update --check` y `update` de 0.1.0 a 0.2.0 (SHA-256 y reemplazo de la app) por el usuario; versión, firma ad-hoc y SHA del zip publicado comprobados.
+- **No verificado**, por decisión del usuario: `update --rollback` contra una release real (aceptación 4; cubierto solo por pruebas con una release falsa) y el aviso único de `mode = "remind"` frente a una versión más nueva (aceptación 5).
+- Cambio durante la implementación: los flujos usan `macos-latest`, porque `macos-14` dejó de estar disponible.
