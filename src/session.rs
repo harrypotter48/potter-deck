@@ -211,6 +211,11 @@ impl Session {
         self.write(paste_bytes(text, mode))
     }
 
+    /// Current grid size, as last applied.
+    pub fn size(&self) -> Size {
+        *self.events.0.size.lock().unwrap()
+    }
+
     pub fn resize(&self, size: Size) {
         let mut current = self.events.0.size.lock().unwrap();
         if *current == size {

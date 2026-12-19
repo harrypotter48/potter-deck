@@ -33,6 +33,8 @@ pub(crate) mod palette;
 mod notify;
 #[path = "workspace/panels.rs"]
 mod panels;
+#[path = "workspace/wand.rs"]
+mod wand;
 #[path = "workspace/snapshot.rs"]
 pub(crate) mod snapshot;
 #[path = "workspace/tabs.rs"]

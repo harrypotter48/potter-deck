@@ -1,6 +1,6 @@
 # Spec 017 · La Varita: protocolo y consultas
 
-> Estado: borrador para revisión del usuario · Tier: feature · DoD: normal · Repo: PotterDeck
+> Estado: aprobada por el usuario · Tier: feature · DoD: normal · Repo: PotterDeck
 > Origen: HU-19. Pieza 4 de la lluvia de ideas: una API local para que scripts y agentes conozcan y muevan PotterDeck. Esta spec es solo la primera pieza (protocolo y consultas); los eventos (HU-20) y el servidor MCP (HU-21) son specs aparte.
 
 ## Decisiones tomadas

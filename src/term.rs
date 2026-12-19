@@ -17,9 +17,9 @@ const SOCKET_ENV: &str = "POTTERDECK_SOCKET";
 const PANE_ENV: &str = "POTTERDECK_PANE";
 
 /// Names PotterDeck links into every shell's PATH.
-pub const COMMANDS: [&str; 14] = [
+pub const COMMANDS: [&str; 15] = [
     "alohamora", "reparo", "revelio", "hechizos", "geminio", "evanesco", "portus", "accio", "pensieve",
-    "colovaria", "scourgify", "diagnosticum", "episkey", "term",
+    "colovaria", "scourgify", "diagnosticum", "episkey", "legilimens", "term",
 ];
 
 const GRIMORIO: &str = "\
@@ -38,6 +38,7 @@ Grimorio de PotterDeck
   scourgify [args]   Abre la interfaz de Mac Cleaner (mac-cleaner-ui) en este panel
   diagnosticum       Revisa que todo esté en orden; --fix repara (muggle: term doctor)
   episkey            Actualiza las herramientas que PotterDeck gestiona, como Fresh (muggle: term doctor --update)
+  legilimens <cmd>   Consulta a PotterDeck por la Varita: hello, tabs, panes, pane (muggle: term api)
   reparo             Abre config.toml para ajustar fuente, colores y atajos
   revelio            Revela errores ocultos en config.toml (valida el archivo)
   hechizos           Muestra este grimorio
@@ -76,6 +77,7 @@ pub fn run_command(args: &[OsString]) -> Result<(), String> {
             Ok(())
         }
         ("diagnosticum", rest) | ("term", ["doctor", rest @ ..]) => crate::doctor::run(rest),
+        ("legilimens", rest) | ("term", ["api", rest @ ..]) => api(rest),
         ("episkey", []) => crate::doctor::run(&["--update"]),
         ("episkey", _) => Err("Episkey no lleva argumentos: actualiza las herramientas (como doctor --update).".into()),
         ("term", ["update", rest @ ..]) => crate::update::run(rest),
@@ -189,6 +191,11 @@ fn open_path(argument: &OsStr) -> Result<(), String> {
     open_in_deck(target)
 }
 
+/// Sends one Wand line to the window behind `socket` and returns its JSON reply.
+pub fn wand_send(socket: &Path, pane: u64, line: &[u8]) -> Result<String, String> {
+    control::send_wand(socket, pane, line)
+}
+
 fn open_in_deck(target: OpenTarget) -> Result<(), String> {
     let (socket, pane) = deck()?;
     send(&socket, Request::Open(OpenRequest { pane, target }))
@@ -224,6 +231,23 @@ fn list_spaces() -> Result<(), String> {
 }
 
 /// The window socket and the panel this shell lives in.
+/// Una petición de la Varita (spec 017): imprime la respuesta JSON y falla si `ok` es false.
+fn api(words: &[&str]) -> Result<(), String> {
+    let line = match words {
+        [] => return Err("Uso: legilimens <comando> [clave=valor …] (o un JSON entre comillas); `legilimens hello` lista los comandos".into()),
+        [raw] if raw.starts_with('{') => (*raw).to_owned(),
+        [cmd, rest @ ..] => crate::wand::request_line(cmd, rest)?,
+    };
+    let (socket, pane) = deck()?;
+    let reply = wand_send(&socket, pane, line.as_bytes())?;
+    println!("{reply}");
+    let parsed = crate::wand::json::parse(&reply).map_err(|error| format!("respuesta ilegible: {error}"))?;
+    match parsed.get("ok") {
+        Some(crate::wand::json::Json::Bool(true)) => Ok(()),
+        _ => Err(parsed.get("error").and_then(|error| error.text()).unwrap_or("la petición falló").to_owned()),
+    }
+}
+
 fn deck() -> Result<(std::path::PathBuf, u64), String> {
     let pane = env::var(PANE_ENV)
         .ok()

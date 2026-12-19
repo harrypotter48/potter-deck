@@ -14,8 +14,9 @@ pub(super) fn attach() -> io::Result<Rc<Control>> {
         let (reply, response) = std::sync::mpsc::sync_channel(1);
         dispatch2::DispatchQueue::main().exec_async(move || {
             let _ = reply.send(match request {
-                Request::Open(request) => crate::ide::open(request),
-                Request::Command { pane, command } => super::commands::run(pane, command),
+                Request::Open(request) => crate::ide::open(request).map(|()| String::new()),
+                Request::Command { pane, command } => super::commands::run(pane, command).map(|()| String::new()),
+                Request::Wand { pane, line } => Ok(potterdeck::wand::handle(&line, pane, &super::wand::AppWindow)),
             });
         });
         response

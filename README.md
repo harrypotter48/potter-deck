@@ -42,6 +42,8 @@ They are linked into the `PATH` of every shell PotterDeck opens. `hechizos` prin
 | `colovaria [theme\|off]` | List or change the color theme |
 | `scourgify` | Open the [Mac Cleaner](#external-tools) interface |
 | `reparo` / `revelio` | Open `config.toml` / validate it |
+| `diagnosticum [--fix]` / `episkey` | Check that everything is in order (and repair it) / update the managed tools |
+| `legilimens <cmd>` | Ask PotterDeck about its tabs and panes: the [Wand protocol](docs/wand-protocol.md) |
 
 Each has a plain "muggle" form under `term` (for example `term split right`).
 
