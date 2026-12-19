@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/harrypotter48/potter-deck/compare/v0.3.0...v0.4.0) (2026-12-19)
+
+
+### Features
+
+* add the Wand, a JSON line protocol with read-only queries and movements (spec 017) ([89d5ad1](https://github.com/harrypotter48/potter-deck/commit/89d5ad101909ec2f4abdcccc08439db61103a836))
+
 ## [0.3.0](https://github.com/harrypotter48/potter-deck/compare/v0.2.0...v0.3.0) (2026-12-17)
 
 
