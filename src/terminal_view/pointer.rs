@@ -2,7 +2,6 @@
 use super::{INSET, TerminalView};
 use alacritty_terminal::index::{Column, Point, Side};
 use alacritty_terminal::selection::SelectionType;
-use alacritty_terminal::term::TermMode;
 use objc2::DefinedClass;
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
@@ -51,39 +50,44 @@ impl TerminalView {
         NSWorkspace::sharedWorkspace().openURL(&url)
     }
 
-    pub(super) fn report_editor_mouse(&self, event: &NSEvent, button: u8, suffix: char) -> bool {
-        if !self.ivars().editor || event.modifierFlags().contains(NSEventModifierFlags::Shift) {
+    /// Sends the mouse to a program that asked for it (the IDE editor, Claude Code, vim…) as an SGR report.
+    /// `Shift` keeps the mouse for PotterDeck, so text can still be selected. Returns whether it was sent.
+    pub(super) fn report_mouse(&self, event: &NSEvent, button: u8, suffix: char) -> bool {
+        if event.modifierFlags().contains(NSEventModifierFlags::Shift) {
             return false;
         }
         let Some(session) = self.session() else {
             return false;
         };
         let mode = *session.terminal.lock().mode();
-        if !mode.contains(TermMode::SGR_MOUSE) || !mode.intersects(TermMode::MOUSE_MODE) {
-            return false;
-        }
-        if button == 32 && !mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
-            return true;
+        match potterdeck::wheel::report_policy(mode, button) {
+            potterdeck::wheel::Report::Handle => return false,
+            potterdeck::wheel::Report::Swallow => return true,
+            potterdeck::wheel::Report::Send => {}
         }
         let state = self.ivars();
         let point = self.convertPoint_fromView(event.locationInWindow(), None);
         let size = state.size.get();
         let column =
-            (((point.x - INSET) / state.cell_width.get()) as usize).min(usize::from(size.columns - 1));
+            (((point.x - INSET) / state.cell_width.get()).max(0.0) as usize).min(usize::from(size.columns.max(1) - 1));
         let line =
-            (((point.y - INSET) / state.cell_height.get()) as usize).min(usize::from(size.rows - 1));
+            (((point.y - INSET) / state.cell_height.get()).max(0.0) as usize).min(usize::from(size.rows.max(1) - 1));
         let flags = event.modifierFlags();
-        let button = button
-            + 8 * u8::from(flags.contains(NSEventModifierFlags::Option))
-            + 16 * u8::from(flags.contains(NSEventModifierFlags::Control));
-        session.write(format!("\x1b[<{button};{};{}{suffix}", column + 1, line + 1).into_bytes());
+        session.write(potterdeck::wheel::sgr_report(
+            button,
+            column,
+            line,
+            flags.contains(NSEventModifierFlags::Option),
+            flags.contains(NSEventModifierFlags::Control),
+            suffix == 'm',
+        ));
         true
     }
 
     /// Sends the wheel to a full-screen program (vim, less, Claude Code…) when it asked for it.
     /// `Shift` keeps the wheel for PotterDeck's own history. Returns whether it was handled.
     pub(super) fn forward_wheel(&self, event: &NSEvent) -> bool {
-        if self.ivars().editor || event.modifierFlags().contains(NSEventModifierFlags::Shift) {
+        if event.modifierFlags().contains(NSEventModifierFlags::Shift) {
             return false;
         }
         let Some(session) = self.session() else { return false };

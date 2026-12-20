@@ -42,3 +42,33 @@ pub fn wheel_bytes(mode: TermMode, lines: i32, column: usize, line: usize, optio
     }
     Some(bytes)
 }
+
+/// What to do with a click, drag or movement for the running program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Report {
+    /// The program did not ask for it: PotterDeck handles it (selection, history…).
+    Handle,
+    /// The program asked for the mouse but not for this event: drop it, do not select.
+    Swallow,
+    /// Send it as an SGR report.
+    Send,
+}
+
+/// `button` is the base code: 0 left, 1 middle, 2 right, 32 to 34 drags of those, 35 movement without a button.
+pub fn report_policy(mode: TermMode, button: u8) -> Report {
+    if !mode.contains(TermMode::SGR_MOUSE) || !mode.intersects(TermMode::MOUSE_MODE) {
+        return Report::Handle;
+    }
+    match button {
+        32..=34 if !mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) => Report::Swallow,
+        35 if !mode.contains(TermMode::MOUSE_MOTION) => Report::Handle,
+        _ => Report::Send,
+    }
+}
+
+/// `ESC [ < button ; column ; line` then `M` (press, drag, motion) or `m` (release); cells are zero-based.
+pub fn sgr_report(button: u8, column: usize, line: usize, option: bool, control: bool, release: bool) -> Vec<u8> {
+    let button = button + 8 * u8::from(option) + 16 * u8::from(control);
+    let end = if release { 'm' } else { 'M' };
+    format!("\x1b[<{button};{};{}{end}", column + 1, line + 1).into_bytes()
+}

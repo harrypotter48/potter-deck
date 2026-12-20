@@ -41,3 +41,36 @@ fn mouse_reporting_wins_over_alternate_scroll_and_no_ticks_sends_nothing() {
     assert!(wheel_bytes(mode, 1, 0, 0, false, false).unwrap().starts_with(b"\x1b[<64"));
     assert_eq!(wheel_bytes(mode, 0, 0, 0, false, false), None);
 }
+
+// ---- clics, arrastres y movimiento ----
+use potterdeck::wheel::{Report, report_policy, sgr_report};
+
+#[test]
+fn clicks_reach_a_program_that_asked_for_the_mouse_and_stay_local_otherwise() {
+    let none = TermMode::default() & !TermMode::MOUSE_MODE;
+    assert_eq!(report_policy(none, 0), Report::Handle);
+    let click = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
+    assert_eq!(report_policy(click, 0), Report::Send);
+    assert_eq!(report_policy(click, 2), Report::Send);
+    // Pidió ratón pero sin SGR: no sabemos codificarlo, así que sigue la selección local.
+    assert_eq!(report_policy(TermMode::MOUSE_REPORT_CLICK, 0), Report::Handle);
+}
+
+#[test]
+fn drags_and_motion_need_their_own_tracking_mode() {
+    let click = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
+    assert_eq!(report_policy(click, 32), Report::Swallow, "arrastrar sin pedirlo no debe seleccionar texto");
+    let drag = click | TermMode::MOUSE_DRAG;
+    assert_eq!(report_policy(drag, 32), Report::Send);
+    assert_eq!(report_policy(drag, 35), Report::Handle);
+    let motion = click | TermMode::MOUSE_MOTION;
+    assert_eq!(report_policy(motion, 35), Report::Send);
+    assert_eq!(report_policy(motion, 34), Report::Send);
+}
+
+#[test]
+fn sgr_reports_carry_cell_buttons_modifiers_and_release() {
+    assert_eq!(sgr_report(0, 9, 4, false, false, false), b"\x1b[<0;10;5M");
+    assert_eq!(sgr_report(0, 9, 4, false, false, true), b"\x1b[<0;10;5m");
+    assert_eq!(sgr_report(2, 0, 0, true, true, false), b"\x1b[<26;1;1M");
+}
