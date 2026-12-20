@@ -80,6 +80,45 @@ impl TerminalView {
         true
     }
 
+    /// Sends the wheel to a full-screen program (vim, less, Claude Code…) when it asked for it.
+    /// `Shift` keeps the wheel for PotterDeck's own history. Returns whether it was handled.
+    pub(super) fn forward_wheel(&self, event: &NSEvent) -> bool {
+        if self.ivars().editor || event.modifierFlags().contains(NSEventModifierFlags::Shift) {
+            return false;
+        }
+        let Some(session) = self.session() else { return false };
+        let mode = *session.terminal.lock().mode();
+        let state = self.ivars();
+        if !potterdeck::wheel::wants_wheel(mode) {
+            state.wheel.set(0.0);
+            return false;
+        }
+        let mut delta = event.scrollingDeltaY();
+        if event.hasPreciseScrollingDeltas() {
+            delta /= state.cell_height.get();
+        }
+        // A trackpad sends many small events: one report per whole line crossed.
+        let total = state.wheel.get() + delta;
+        let whole = total.trunc().clamp(-20.0, 20.0);
+        state.wheel.set(total - whole);
+        let point = self.convertPoint_fromView(event.locationInWindow(), None);
+        let size = state.size.get();
+        let column = (((point.x - INSET) / state.cell_width.get()).max(0.0) as usize).min(usize::from(size.columns.max(1) - 1));
+        let line = (((point.y - INSET) / state.cell_height.get()).max(0.0) as usize).min(usize::from(size.rows.max(1) - 1));
+        let flags = event.modifierFlags();
+        if let Some(bytes) = potterdeck::wheel::wheel_bytes(
+            mode,
+            whole as i32,
+            column,
+            line,
+            flags.contains(NSEventModifierFlags::Option),
+            flags.contains(NSEventModifierFlags::Control),
+        ) {
+            session.write(bytes);
+        }
+        true
+    }
+
     /// Watches the mouse over the whole pane, also when it is not the one with focus.
     pub(super) fn install_tracking_area(&self) {
         for area in self.trackingAreas().iter() {

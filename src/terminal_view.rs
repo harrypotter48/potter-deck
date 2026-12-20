@@ -44,6 +44,8 @@ pub(crate) struct PaneState {
     /// The cell under the mouse, to underline the link there while `⌘` is held.
     hover: Cell<Option<(usize, usize)>>,
     hand: Cell<bool>,
+    /// Wheel movement not yet worth a whole line, kept between trackpad events.
+    wheel: Cell<f64>,
 }
 
 impl Drop for PaneState {
@@ -178,6 +180,9 @@ define_class!(
             if event.scrollingDeltaY() != 0.0
                 && self.report_editor_mouse(event, if event.scrollingDeltaY() > 0.0 { 64 } else { 65 }, 'M')
             {
+                return;
+            }
+            if self.forward_wheel(event) {
                 return;
             }
             let mut delta = event.scrollingDeltaY();
@@ -319,6 +324,7 @@ impl TerminalView {
             size: Cell::new(size),
             hover: Cell::new(None),
             hand: Cell::new(false),
+            wheel: Cell::new(0.0),
         });
         let view: Retained<Self> = unsafe { msg_send![super(view), initWithFrame: frame] };
         if let Some(session) = view.session() {
