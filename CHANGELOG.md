@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0](https://github.com/harrypotter48/potter-deck/compare/v0.4.0...v0.5.0) (2026-12-21)
+
+
+### Features
+
+* add the calendar status bar, the Weasley clock (spec 018) ([3e7a26f](https://github.com/harrypotter48/potter-deck/commit/3e7a26f79839d641192f6c3798740e0743c441f4))
+
+
+### Bug Fixes
+
+* forward the mouse wheel to full-screen programs (Claude Code, vim, less) ([977406d](https://github.com/harrypotter48/potter-deck/commit/977406dee6da912a9604a1d6aa428b5df6c6cf62))
+* send clicks, drags and movement to programs that asked for the mouse ([20d3309](https://github.com/harrypotter48/potter-deck/commit/20d330978927c5700a542ffa90ed1b2494fb90d4))
+
 ## [0.4.0](https://github.com/harrypotter48/potter-deck/compare/v0.3.0...v0.4.0) (2026-12-19)
 
 
