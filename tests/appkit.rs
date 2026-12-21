@@ -1,6 +1,8 @@
 // Live macOS window scenarios for 001-mbv2-splits.
 #[path = "support/editor.rs"]
 mod editor;
+#[path = "../src/calendar_bar.rs"]
+mod calendar_bar;
 #[path = "../src/ide.rs"]
 mod ide;
 #[path = "../src/terminal_view.rs"]

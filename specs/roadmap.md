@@ -25,6 +25,8 @@ Las historias HU-1 a HU-3 forman el MVP. HU-1 es la primera entrega seleccionada
 | HU-19 | La Varita, primera pieza: protocolo JSON versionado sobre el socket privado, consultas de solo lectura (pestañas, paneles, carpeta, comando en curso y su salida) y los movimientos de los hechizos; `term api` / `legilimens` | Que scripts y agentes conozcan y muevan PotterDeck sin poder teclear en tus shells | Varita | L | HU-7 | proposed | [017-wand-protocol](changes/017-wand-protocol/spec.md) |
 | HU-20 | La Varita: eventos y suscripciones (comando terminó, panel nuevo, cambio de pestaña) | Reaccionar a lo que pasa sin sondear | Varita | M | HU-19 | proposed | — |
 | HU-21 | La Varita: servidor MCP para que agentes como Claude Code controlen PotterDeck | Que un agente use la terminal con permisos explícitos | Varita | L | HU-19, HU-20 | proposed | — |
+| HU-22 | Calendario, primera pieza: leer el calendario del sistema (EventKit desde Rust, todas las cuentas, solo lectura) y mostrar el próximo evento en el Reloj de los Weasley, una barra de estado configurable (`[calendar]`) | Ver el próximo evento sin salir de la terminal ni abrir Calendar.app | Calendario | M | HU-1 | proposed | [018-calendar-statusbar](changes/018-calendar-statusbar/spec.md) |
+| HU-23 | Calendario: `tempus` con vistas día, semana, mes y agenda, filtro por calendario y detalle del evento | Consultar la agenda completa en la misma consola | Calendario | M | HU-22 | proposed | — |
 
 ## Referencias
 

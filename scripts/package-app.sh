@@ -28,6 +28,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>PotterDeck lee tu calendario (solo lectura) para mostrar el próximo evento en la barra.</string>
+  <key>NSCalendarsUsageDescription</key><string>PotterDeck lee tu calendario (solo lectura) para mostrar el próximo evento en la barra.</string>
 </dict>
 </plist>
 PLIST

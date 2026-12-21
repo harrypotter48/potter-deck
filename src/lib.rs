@@ -1,3 +1,4 @@
+pub mod calendar;
 pub mod config;
 pub mod doctor;
 pub mod fresh;
@@ -9,5 +10,6 @@ pub mod palette;
 pub mod session;
 pub mod term;
 pub mod wand;
+pub mod wheel;
 pub mod tools;
 pub mod update;

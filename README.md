@@ -64,7 +64,26 @@ All of them except `⌘C`, `⌘V`, `⌘Q` and `⌘1`…`⌘9` can be changed und
 
 ## Configuration
 
-`~/Library/Application Support/PotterDeck/config.toml` (`reparo` opens it). It reloads when saved. Sections: `[font]`, `[colors]`, `[theme]`, `[border]`, `[window]` (opacity and blur), `[terminal]` (`scrollback`, `command_marks`), `[notifications]`, `[session]` and `[keys]`. `revelio` validates the file and reports each error with its line.
+`~/Library/Application Support/PotterDeck/config.toml` (`reparo` opens it). It reloads when saved. Sections: `[font]`, `[colors]`, `[theme]`, `[border]`, `[window]` (opacity and blur), `[terminal]` (`scrollback`, `command_marks`), `[notifications]`, `[session]`, `[calendar]` and `[keys]`. `revelio` validates the file and reports each error with its line.
+
+### Calendar bar (the Weasley clock)
+
+A status bar with your next event, read from the macOS calendar (every account in Calendar.app: iCloud, Google, Exchange…). It is read-only, sends nothing anywhere and is **off by default**:
+
+```toml
+[calendar]
+enabled = true
+calendars = []            # names; empty = all of them
+show_declined = false
+
+[calendar.statusbar]
+position = "bottom"       # top | bottom
+format = "{title} · en {remaining}"   # also {calendar}, {start}, {end}
+urgent_at_minutes = 5     # accent color from here on (and while it is running)
+hide_when_empty = false
+```
+
+macOS only grants the Calendars permission to the packaged **PotterDeck.app**; a bare binary (`cargo run`) cannot ask for it and the bar shows "Calendario sin permiso". `doctor` reports the permission state.
 
 ## External tools
 

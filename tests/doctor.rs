@@ -1,5 +1,5 @@
 //! Spec 015 RF-1, RF-3, RF-10, RF-11, INV-1: `doctor` contra un Mac inventado.
-use potterdeck::doctor::{Inputs, Level, check_tool, render, run_checks};
+use potterdeck::doctor::{CalendarCheck, Inputs, Level, check_tool, render, run_checks};
 use potterdeck::tools::{Env, Located, TOOLS, Tool};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -91,7 +91,7 @@ fn the_report_counts_levels_and_doctor_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let env = env(dir.path());
     let before = fs::read_dir(dir.path()).unwrap().count();
-    let inputs = Inputs { env: &env, current: "0.2.0", latest: None, config_warnings: vec![], command_marks: true };
+    let inputs = Inputs { env: &env, current: "0.2.0", latest: None, config_warnings: vec![], command_marks: true, calendar: CalendarCheck::default() };
     let checks = run_checks(&inputs, MANIFEST);
     let (text, fails) = render(&checks);
     assert!(fails >= 1, "Fresh y Mac Cleaner no están");

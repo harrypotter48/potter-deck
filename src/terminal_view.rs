@@ -44,6 +44,8 @@ pub(crate) struct PaneState {
     /// The cell under the mouse, to underline the link there while `⌘` is held.
     hover: Cell<Option<(usize, usize)>>,
     hand: Cell<bool>,
+    /// Wheel movement not yet worth a whole line, kept between trackpad events.
+    wheel: Cell<f64>,
 }
 
 impl Drop for PaneState {
@@ -137,7 +139,7 @@ define_class!(
         fn mouse_down(&self, event: &NSEvent) {
             self.focus();
             if self.open_link(event) { return; }
-            if self.report_editor_mouse(event, 0, 'M') { return; }
+            if self.report_mouse(event, 0, 'M') { return; }
             let kind = match event.clickCount() {
                 1 => SelectionType::Simple,
                 2 => SelectionType::Semantic,
@@ -148,13 +150,47 @@ define_class!(
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
-            if self.report_editor_mouse(event, 32, 'M') { return; }
+            if self.report_mouse(event, 32, 'M') { return; }
             self.select(event, None);
         }
 
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
             self.track_hover(Some(event));
+            // Only programs that asked for every movement get it.
+            self.report_mouse(event, 35, 'M');
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            self.focus();
+            self.report_mouse(event, 2, 'M');
+        }
+
+        #[unsafe(method(rightMouseDragged:))]
+        fn right_mouse_dragged(&self, event: &NSEvent) {
+            self.report_mouse(event, 34, 'M');
+        }
+
+        #[unsafe(method(rightMouseUp:))]
+        fn right_mouse_up(&self, event: &NSEvent) {
+            self.report_mouse(event, 2, 'm');
+        }
+
+        #[unsafe(method(otherMouseDown:))]
+        fn other_mouse_down(&self, event: &NSEvent) {
+            self.focus();
+            self.report_mouse(event, 1, 'M');
+        }
+
+        #[unsafe(method(otherMouseDragged:))]
+        fn other_mouse_dragged(&self, event: &NSEvent) {
+            self.report_mouse(event, 33, 'M');
+        }
+
+        #[unsafe(method(otherMouseUp:))]
+        fn other_mouse_up(&self, event: &NSEvent) {
+            self.report_mouse(event, 1, 'm');
         }
 
         #[unsafe(method(mouseExited:))]
@@ -170,14 +206,12 @@ define_class!(
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
-            self.report_editor_mouse(event, 0, 'm');
+            self.report_mouse(event, 0, 'm');
         }
 
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
-            if event.scrollingDeltaY() != 0.0
-                && self.report_editor_mouse(event, if event.scrollingDeltaY() > 0.0 { 64 } else { 65 }, 'M')
-            {
+            if self.forward_wheel(event) {
                 return;
             }
             let mut delta = event.scrollingDeltaY();
@@ -319,6 +353,7 @@ impl TerminalView {
             size: Cell::new(size),
             hover: Cell::new(None),
             hand: Cell::new(false),
+            wheel: Cell::new(0.0),
         });
         let view: Retained<Self> = unsafe { msg_send![super(view), initWithFrame: frame] };
         if let Some(session) = view.session() {

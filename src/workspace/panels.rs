@@ -5,7 +5,7 @@ use super::{
 };
 use crate::terminal_view::TerminalView;
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained};
-use objc2_app_kit::{NSSplitView, NSTabView, NSView, NSWindow};
+use objc2_app_kit::{NSSplitView, NSView, NSWindow};
 use objc2_foundation::NSRect;
 use std::path::Path;
 
@@ -63,9 +63,7 @@ pub(crate) fn cycle_focus(current: &TerminalView, forward: bool) {
 }
 
 pub(crate) fn refresh_focus(window: &NSWindow) {
-    let Some(root) = window
-        .contentView()
-        .and_then(|view| view.downcast::<NSTabView>().ok())
+    let Some(root) = super::running_tabs()
         .and_then(|tabs| tabs.selectedTabViewItem())
         .and_then(|tab| tab.view(window.mtm()))
     else {

@@ -92,6 +92,41 @@ fn check_tool_plain(tool: &Tool, env: &Env, current: (u64, u64, u64), manifest: 
     }
 }
 
+/// Lo que `doctor` sabe del calendario: si está activado y el estado del permiso (spec 018, RF-12).
+#[derive(Clone, Copy, Debug)]
+pub struct CalendarCheck {
+    pub enabled: bool,
+    pub auth: crate::calendar::Auth,
+}
+
+impl Default for CalendarCheck {
+    fn default() -> Self {
+        Self { enabled: false, auth: crate::calendar::Auth::NotDetermined }
+    }
+}
+
+fn calendar_check(calendar: &CalendarCheck) -> Check {
+    use crate::calendar::Auth;
+    if !calendar.enabled {
+        return check(Level::Ok, "Calendario", "desactivado ([calendar] enabled = false)", None);
+    }
+    match calendar.auth {
+        Auth::Granted => check(Level::Ok, "Calendario", "permiso concedido (solo lectura)", None),
+        Auth::NotDetermined => check(
+            Level::Warn,
+            "Calendario",
+            "permiso sin decidir: se pide al abrir PotterDeck.app (un binario suelto no puede pedirlo)",
+            None,
+        ),
+        Auth::Denied | Auth::Restricted => check(
+            Level::Fail,
+            "Calendario",
+            "permiso denegado o restringido",
+            Some("Ajustes del Sistema → Privacidad y seguridad → Calendarios → PotterDeck"),
+        ),
+    }
+}
+
 pub struct Inputs<'a> {
     pub env: &'a Env,
     pub current: &'a str,
@@ -99,6 +134,7 @@ pub struct Inputs<'a> {
     pub latest: Option<Result<Latest, String>>,
     pub config_warnings: Vec<String>,
     pub command_marks: bool,
+    pub calendar: CalendarCheck,
 }
 
 pub fn run_checks(inputs: &Inputs, manifest: &str) -> Vec<Check> {
@@ -126,6 +162,7 @@ pub fn run_checks(inputs: &Inputs, manifest: &str) -> Vec<Check> {
     } else {
         check(Level::Warn, "config.toml", format!("{} aviso(s); `revelio` los lista", inputs.config_warnings.len()), None)
     });
+    list.push(calendar_check(&inputs.calendar));
     list.push(if inputs.command_marks {
         check(Level::Ok, "Marcas de comando", "zsh las activa en los paneles nuevos", None)
     } else {
@@ -227,6 +264,11 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         latest,
         config_warnings: config_warnings.clone(),
         command_marks: config.command_marks,
+        calendar: crate::doctor::CalendarCheck {
+            enabled: config.calendar.enabled,
+            // Con el calendario desactivado no se consulta el sistema; solo se lee el estado, nunca se pide.
+            auth: if config.calendar.enabled { crate::calendar::system_auth() } else { crate::calendar::Auth::NotDetermined },
+        },
     };
     let mut checks = run_checks(&inputs(latest), tools::MANIFEST);
     let mut worked = 0;

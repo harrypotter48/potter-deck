@@ -56,6 +56,7 @@ fn apply() {
         build_menus(&NSApplication::sharedApplication(mtm), mtm);
     }
     reload_all();
+    crate::calendar_bar::reconfigure();
     WINDOW.with(|slot| {
         if let Some(window) = slot.borrow().as_ref().and_then(Weak::load) {
             crate::workspace::apply_window_style(&window);
