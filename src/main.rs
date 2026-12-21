@@ -1,3 +1,4 @@
+mod calendar_bar;
 mod ide;
 mod reload;
 mod terminal_view;
@@ -83,6 +84,7 @@ fn main() -> ExitCode {
             }
         };
         workspace.show();
+        calendar_bar::reconfigure();
         potterdeck::update::spawn_background(workspace::announce);
         reload::watch(&workspace.window, &warnings);
         workspace.app.run();

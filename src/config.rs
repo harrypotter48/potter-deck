@@ -219,6 +219,8 @@ pub struct Config {
     pub update_mode: crate::update::Mode,
     /// `[tools.<id>] repo`: where `doctor --fix` rebuilds a tool from.
     pub tool_repos: std::collections::BTreeMap<String, String>,
+    /// `[calendar]` y `[calendar.statusbar]` (spec 018).
+    pub calendar: crate::calendar::CalendarConfig,
     shortcuts: [Shortcut; 9],
 }
 
@@ -244,6 +246,7 @@ impl Default for Config {
             restore_layout: true,
             update_mode: crate::update::Mode::Remind,
             tool_repos: Default::default(),
+            calendar: Default::default(),
             shortcuts: Action::ALL.map(Action::default_shortcut),
         }
     }
@@ -306,6 +309,10 @@ fn apply(
         Value::Number(n) if (low..=high).contains(n) => Ok(*n),
         Value::Number(_) => Err(format!("el valor debe estar entre {low} y {high}")),
         _ => Err("se esperaba un número".to_owned()),
+    };
+    let flag = |value: &Value, key: &str| match value {
+        Value::Flag(flag) => Ok(*flag),
+        _ => Err(format!("{key} debe ser true o false")),
     };
     let color = |value: &Value| parse_color(&text(value)?);
     let value = &entry.value;
@@ -395,6 +402,29 @@ fn apply(
                 return Err(format!("{shortcut} está reservado para copiar, pegar, salir o ir a una pestaña"));
             }
             keys.insert(action, (shortcut, entry.line));
+        }
+        ("calendar", "enabled") => config.calendar.enabled = flag(value, "enabled")?,
+        ("calendar", "show_declined") => config.calendar.show_declined = flag(value, "show_declined")?,
+        ("calendar", "calendars") => {
+            let Value::List(list) = value else {
+                return Err("calendars debe ser una lista de nombres entre comillas".into());
+            };
+            config.calendar.calendars = list.clone();
+        }
+        ("calendar.statusbar", "enabled") => config.calendar.bar.enabled = flag(value, "enabled")?,
+        ("calendar.statusbar", "hide_when_empty") => config.calendar.bar.hide_when_empty = flag(value, "hide_when_empty")?,
+        ("calendar.statusbar", "format") => config.calendar.bar.format = text(value)?,
+        ("calendar.statusbar", "position") => {
+            let position = text(value)?;
+            config.calendar.bar.position = crate::calendar::Position::parse(&position)
+                .ok_or_else(|| format!("position «{position}» desconocida; usa top o bottom"))?;
+        }
+        ("calendar.statusbar", "urgent_at_minutes") => {
+            let minutes = number(value, 0.0, 1440.0).map_err(|error| format!("urgent_at_minutes: {error}"))?;
+            if minutes.fract() != 0.0 {
+                return Err("urgent_at_minutes debe ser un número entero de minutos".into());
+            }
+            config.calendar.bar.urgent_at_minutes = minutes as u32;
         }
         (section, "repo") if section.starts_with("tools.") => {
             let path = text(value)?;
@@ -521,6 +551,19 @@ restore = true   # guarda pestañas y splits al salir y los recupera al abrir si
 # Dónde reconstruye `diagnosticum --fix` una herramienta que falta (ruta absoluta a su repositorio).
 # [tools.mac-cleaner]
 # repo = "/ruta/a/improve-my-mac"
+
+# Calendario del sistema (todas tus cuentas, solo lectura). Necesita el permiso de Calendarios de macOS,
+# que solo se concede a PotterDeck.app (no a un binario suelto). La barra es el Reloj de los Weasley.
+# [calendar]
+# enabled = false
+# calendars = []          # nombres; vacío = todos
+# show_declined = false
+# [calendar.statusbar]
+# enabled = true
+# position = "bottom"     # top | bottom
+# format = "{title} · en {remaining}"   # también {calendar}, {start}, {end}
+# urgent_at_minutes = 5
+# hide_when_empty = false
 
 # Atajos: «cmd» es obligatorio; añade shift, opt o ctrl. ⌘C, ⌘V, ⌘Q y ⌘1 a ⌘9 están reservados.
 [keys]

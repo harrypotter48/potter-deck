@@ -166,8 +166,10 @@ impl Workspace {
             msg_send![WorkspaceTabs::alloc(mtm), initWithFrame: rect(0.0, 0.0, 1120.0, 720.0)]
         };
         tabs.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*delegate)));
-        window.setContentView(Some(&tabs));
         let tabs = tabs.into_super();
+        let frame = rect(0.0, 0.0, 1120.0, 720.0);
+        let content = crate::calendar_bar::install(mtm, &tabs, frame);
+        window.setContentView(Some(&content));
         TABS.with(|state| *state.borrow_mut() = Some(Weak::new(&*tabs)));
 
         let area = tabs.contentRect();
@@ -236,8 +238,9 @@ pub(crate) fn running_tabs() -> Option<Retained<NSTabView>> {
     TABS.with(|state| state.borrow().as_ref().and_then(Weak::load))
 }
 
-fn tabs_for(panel: &TerminalView) -> Option<Retained<NSTabView>> {
-    panel.window()?.contentView()?.downcast().ok()
+fn tabs_for(_panel: &TerminalView) -> Option<Retained<NSTabView>> {
+    // La vista de contenido es un contenedor con la barra del calendario (spec 018), no el NSTabView.
+    running_tabs()
 }
 
 const BLUR_ID: &str = "potterdeck-blur";
